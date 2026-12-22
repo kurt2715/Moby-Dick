@@ -1,0 +1,150 @@
+<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>白鲸 · Moby Dick | 交互原型</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e1e8ec;color:#192f41;font:14px -apple-system,"PingFang SC",sans-serif;--bg:#fcfcfa;--panel:#eef3f5;--line:#dae2e6;--mut:#687d8a;--act:#d8e8ee;--blue:#17617b;--btn:#145975}
+body.dark{background:#10191f;color:#e8edf2;--bg:#18232d;--panel:#202f3a;--line:#334450;--mut:#a4b9c7;--act:#294858;--blue:#81cbdc}
+button,input,select{font:inherit;color:inherit;border:0;background:none;min-width:0}button,select{cursor:pointer}button,.row,nav,header,footer,.bar{display:flex;align-items:center;gap:9px}button{padding:9px;border-radius:9px;justify-content:center;white-space:nowrap}button:hover,.on{background:var(--act);color:var(--blue)}.solid,.solid:hover{background:var(--btn);color:white;padding:11px 17px}.solid:hover{filter:brightness(1.2)}svg.ico{width:18px;height:18px;flex:none}.grow{flex:1}.mut,small{color:var(--mut)}small{font-size:12px}nav{height:56px;justify-content:center;font-size:13px}nav button.on{background:var(--bg);box-shadow:0 2px 7px #15364d12}
+#shell{width:min(1440px,96vw);height:calc(100dvh - 78px);margin:auto;border-radius:18px;background:var(--bg);display:flex;overflow:hidden;box-shadow:0 18px 50px #10394d20;border:1px solid #627e8a33}
+aside{width:211px;background:var(--panel);padding:18px 15px;display:flex;flex-direction:column;border-right:1px solid var(--line);overflow:auto}aside button{justify-content:flex-start;padding:11px 13px}aside small{margin:25px 12px 8px}aside button small{margin:0 0 0 auto}.lights{letter-spacing:4px;font-size:22px;line-height:12px;color:#ff6059}.brand{margin:29px 7px 20px}.brand b{font-size:21px;letter-spacing:2px}.brand small{display:block;letter-spacing:2px;font-size:9px;margin:3px 0}
+main{min-width:0;flex:1;display:flex;flex-direction:column}header{padding:16px 30px;border-bottom:1px solid var(--line)}form{display:flex;align-items:center;gap:8px;border-radius:10px;background:var(--panel);padding:10px 12px;flex:1;max-width:510px;color:var(--mut)}input{outline:0;width:100%;color:inherit}section{overflow:auto;padding:0 32px 32px;flex:1}.bar{margin:26px 0 22px}h1,h2,h3,p{margin:0}h1{font-size:26px;letter-spacing:1px}h2{font-size:20px}h3{font-size:16px}p{line-height:1.8;margin:10px 0}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:27px 24px}
+.tile{padding:0;display:block;text-align:left;min-width:0;white-space:normal}.tile:hover{background:none}.tile:hover .cover{transform:translateY(-4px)}.tile b,.tile small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;margin-top:6px}.tile b{margin-top:13px;font-size:15px}.cover{width:100%;aspect-ratio: .69;display:block;border-radius:3px 6px 6px 3px;box-shadow:1px 2px 2px #14253438,2px 6px 11px #1425341c;transition:.2s}.line{border-bottom:1px solid var(--line);padding:14px 4px;display:flex;align-items:center;gap:12px;width:100%;justify-content:flex-start;text-align:left;white-space:normal}.line .cover{width:43px}.line small{display:block;margin-top:5px}.pill{font-size:12px;background:var(--act);color:var(--blue);padding:5px 10px;border-radius:15px}.box{background:var(--panel);border-radius:15px;padding:18px;margin:14px 0}.hero{display:flex;gap:32px;align-items:center;margin:25px 0}.hero .cover{width:183px}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:15px}.actions button{border:1px solid var(--line)}.tabs{display:flex;overflow:auto;gap:5px;margin-bottom:18px}.tabs button{font-size:13px}.narrow{max-width:740px;margin:auto}.scan{border-radius:20px;background:radial-gradient(#496272,#142534);color:white;height:310px;display:grid;place-items:center}.barcode{width:222px;padding:22px;background:#fff;color:#162739;text-align:center;border-radius:4px;letter-spacing:3px}.barcode div{height:74px;background:repeating-linear-gradient(90deg,#111 0 2px,white 2px 4px,#111 4px 5px,white 5px 8px,#111 8px 12px,white 12px 14px);border-bottom:3px solid #22bda9}footer{padding:10px;justify-content:space-around;border-top:1px solid var(--line)}footer button{flex-direction:column;font-size:11px;gap:4px}footer .ico{width:22px;height:22px}
+#shell.phone{width:min(410px,100vw);height:min(848px,calc(100dvh - 64px));border-radius:30px;border:6px solid #172935}.phone section{padding:0 17px 22px}.phone .grid{grid-template-columns:repeat(3,1fr);gap:18px 13px}.phone .tile b{font-size:13px;margin-top:9px}.phone .tile small{font-size:11px}.phone header{padding:12px 16px 4px;flex-wrap:wrap;border:none}.phone form{order:5;flex-basis:100%;max-width:none}.phone .bar{margin:14px 0;gap:4px}.phone h1{font-size:20px}.phone .hero{gap:16px}.phone .hero .cover{width:104px}.phone .hero h1{font-size:19px}.phone .hero p{font-size:13px}.phone .actions button{padding:10px}.phone .box{padding:13px}.phone .tabs button{padding:8px}.phone .scan{height:250px}.phone .brand{margin:0}.phone .brand small{display:none}.phone .line{font-size:13px}.phone .bar select{width:83px}.phone .bar button{padding:7px}
+@media(max-width:620px){nav{height:43px}#shell.phone{border:0;border-radius:0;height:calc(100dvh - 43px)}nav small{display:none}}
+.line.table{display:grid;grid-template-columns:2fr 1.4fr 1fr 1fr}</style>
+<nav id="top"></nav><div id="shell"></div>
+<script>
+const icons={"search": "\n  <path d=\"m21 21-4.34-4.34\" />\n  <circle cx=\"11\" cy=\"11\" r=\"8\" />\n", "list": "\n  <path d=\"M3 5h.01\" />\n  <path d=\"M3 12h.01\" />\n  <path d=\"M3 19h.01\" />\n  <path d=\"M8 5h13\" />\n  <path d=\"M8 12h13\" />\n  <path d=\"M8 19h13\" />\n", "scan-line": "\n  <path d=\"M3 7V5a2 2 0 0 1 2-2h2\" />\n  <path d=\"M17 3h2a2 2 0 0 1 2 2v2\" />\n  <path d=\"M21 17v2a2 2 0 0 1-2 2h-2\" />\n  <path d=\"M7 21H5a2 2 0 0 1-2-2v-2\" />\n  <path d=\"M7 12h10\" />\n", "layout-grid": "\n  <rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\" />\n  <rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\" />\n  <rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\" />\n  <rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\" />\n", "smartphone": "\n  <rect x=\"6\" y=\"2\" width=\"12\" height=\"20\" rx=\"2\" ry=\"2\" />\n  <path d=\"M12 18h.01\" />\n", "library": "\n  <path d=\"m16 6 4 14\" />\n  <path d=\"M12 6v14\" />\n  <path d=\"M8 8v12\" />\n  <path d=\"M4 4v16\" />\n", "inbox": "\n  <polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\" />\n  <path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11\" />\n", "message-circle": "\n  <path d=\"M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719\" />\n", "sparkles": "\n  <path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\" />\n  <path d=\"M20 2v4\" />\n  <path d=\"M22 4h-4\" />\n  <circle cx=\"4\" cy=\"20\" r=\"2\" />\n", "book-open": "\n  <path d=\"M12 5v16\" />\n  <path d=\"M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z\" />\n", "settings-2": "\n  <path d=\"M14 17H5\" />\n  <path d=\"M19 7h-9\" />\n  <circle cx=\"17\" cy=\"17\" r=\"3\" />\n  <circle cx=\"7\" cy=\"7\" r=\"3\" />\n", "plus": "\n  <path d=\"M5 12h14\" />\n  <path d=\"M12 5v14\" />\n", "check": "\n  <path d=\"M20 6 9 17l-5-5\" />\n", "arrow-up-right": "\n  <path d=\"M7 7h10v10\" />\n  <path d=\"M7 17 17 7\" />\n", "phone": "\n  <path d=\"M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384\" />\n", "arrow-left": "\n  <path d=\"m12 19-7-7 7-7\" />\n  <path d=\"M19 12H5\" />\n", "monitor": "\n  <rect width=\"20\" height=\"14\" x=\"2\" y=\"3\" rx=\"2\" />\n  <line x1=\"8\" x2=\"16\" y1=\"21\" y2=\"21\" />\n  <line x1=\"12\" x2=\"12\" y1=\"17\" y2=\"21\" />\n", "moon": "\n  <path d=\"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401\" />\n", "heart": "\n  <path d=\"M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5\" />\n"}
+const I=n=>'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+icons[n]+'</svg>'
+const B=(i,l,f,c='')=>`<button class="${c}" onclick="${f}">${i?I(i):''}${l}</button>`, gap='<span class="grow"></span>'
+const brand=`<div class="row brand"><svg width="41" height="36" viewBox="0 0 52 44"><path fill="var(--blue)" d="M2 18Q19 6 31 20Q43 28 45 14Q36 15 35 5Q43 4 46 10Q49 4 52 4Q53 14 48 16Q45 41 20 38Q2 36 2 18"/><circle cx="11" cy="21" r="1.7" fill="white"/><path d="M5 28Q24 40 36 28M18 11Q12 2 9 6M19 11Q20 1 25 2" fill="none" stroke="var(--bg)" stroke-width="2"/></svg><div><b>白鲸</b><small>MOBY DICK</small></div></div>`
+const data=[
+['白鲸','赫尔曼·梅尔维尔','文学','MOBY DICK','113d53','eee7cd','在读'],
+['百年孤独','加西亚·马尔克斯','文学','CIEN AÑOS','e8bc63','3c4935','已读'],
+['山月记','中岛敦','文学','THE MOON','263c38','f3d994'],
+['局外人','阿尔贝·加缪','文学','L’ÉTRANGER','b9462a','fff1ca'],
+['海边的卡夫卡','村上春树','文学','KAFKA','adc8cc','173345','在读'],
+['雪国','川端康成','文学','SNOW COUNTRY','f2eee4','993126'],
+['人类简史','尤瓦尔·赫拉利','历史','SAPIENS','e7ded0','253e49','已读'],
+['三体','刘慈欣','科幻','THREE BODY','17233b','eeb976'],
+['沉思录','马可·奥勒留','哲学','MEDITATIONS','71534d','f8e1ad'],
+['瓦尔登湖','梭罗','文学','WALDEN','477577','fff5cd'],
+['荒原狼','赫尔曼·黑塞','文学','STEPPENWOLF','252a30','e7b3a3'],
+['长日将尽','石黑一雄','文学','THE REMAINS','d57843','422621'],
+['西西弗神话','阿尔贝·加缪','哲学','SISYPHE','576783','f6e9d7'],
+['史记','司马迁','历史','HISTORY','cbb689','432e24'],
+['时间简史','史蒂芬·霍金','科普','TIME','244d74','eef3d6'],
+['挪威的森林','村上春树','文学','NORWEGIAN WOOD','994332','ffe7bc'],
+['鼠疫','阿尔贝·加缪','文学','LA PESTE','686648','ffe9b2'],
+['黑暗森林','刘慈欣','科幻','DARK FOREST','17233b','eeb976']]
+const repeat=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join('')
+function cover(i){
+let [t,a,,en,b,f]=data[i],art=[
+'<path d="M10 170Q34 121 117 159Q163 180 163 139Q139 139 134 116Q156 113 166 130Q178 111 200 116Q199 137 170 142Q175 214 75 215Q16 214 10 170"/><circle cx="34" cy="171" r="3" fill="#113d53"/>'+repeat(9,k=>`<path d="M0 ${207+k*6}q45 -18 100 0t100 0" fill="none" stroke="currentColor"/>`),
+repeat(33,k=>`<ellipse cx="100" cy="169" rx="22" ry="79" transform="rotate(${k*11} 100 169)" fill="none" stroke="currentColor"/>`),
+'<circle cx="110" cy="150" r="59"/>'+repeat(13,k=>`<path d="M0 ${218+k*4}L65 ${149+k*6}L102 ${184+k*6}L148 ${130+k*8}L200 ${182+k*6}V290H0Z" fill="#${b}" stroke="currentColor"/>`),
+'<circle cx="100" cy="167" r="65"/><path fill="#282529" d="M92 290l6-110q-13-7-7-28l11-5 8 9-5 27 54 107"/><circle fill="#282529" cx="101" cy="140" r="7"/>',
+repeat(28,k=>`<path d="M0 ${135+k*4}q40 ${-70+k*3} 100 0t100 0" stroke="currentColor" fill="none"/>`)+'<circle cx="108" cy="126" r="26" fill="#db583a"/>',
+'<circle cx="100" cy="171" r="58"/>'+repeat(60,k=>`<circle fill="#${b}" cx="${k*37%190}" cy="${100+k*59%144}" r="${k%6+1}"/>`),
+repeat(19,k=>`<ellipse cx="100" cy="170" rx="${65-k*3}" ry="${80-k*4}" stroke="currentColor" fill="none" transform="rotate(${k*7} 100 170)"/>`),
+repeat(3,k=>`<ellipse cx="100" cy="166" rx="31" ry="81" stroke="currentColor" fill="none" transform="rotate(${k*60} 100 166)"/><circle cx="${54+46*k}" cy="${150+30*(k%2)}" r="${9+k*3}"/>`),
+repeat(15,k=>`<path d="M${26+k*5} 231V171a${74-k*5} ${74-k*5} 0 0 1 ${148-k*10} 0V231" stroke="currentColor" fill="none"/>`)
+][i%9]
+return `<svg class="cover" viewBox="0 0 200 290" style="background:#${b};color:#${f}" fill="currentColor"><text x="100" y="31" text-anchor="middle" font-size="10" letter-spacing="2">${en}</text><text x="100" y="75" font-family="Songti SC,serif" font-weight="bold" font-size="${t.length>4?23:32}" text-anchor="middle">${t}</text>${art}<rect x="25" y="253" width="150" height="24" rx="2" fill="#${b}"/><text x="100" y="269" text-anchor="middle" font-size="12">${a}</text><path d="M4 0v290" stroke="#000" opacity=".14" stroke-width="8"/><path d="M9 0v290" stroke="#fff" opacity=".24" stroke-width="2"/></svg>`}
+let phone=innerWidth<650||location.search.includes('phone'),page='藏书',prev='藏书',idx=0,q='',filter='全部',list=false,sort=0,owned=data.slice(0,15).map((_,i)=>i),wish=[15,16],pending=[17,7],checked=new Set([17]),historyLog={},scanMode=0
+const shell=document.querySelector('#shell'),esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
+const links=[['library','藏书'],['heart','想买'],['scan-line','扫码'],['inbox','待确认'],['settings-2','设置']]
+function go(p){if(p==='详情'&&page!=='详情')prev=page;page=p;render()}
+function home(){q='';filter='全部';go('藏书')}
+function detail(i){idx=i;go('详情')}
+function link([ic,p]){return B(ic,p+(!phone&&p==='待确认'?'<small>'+pending.length+'</small>':''),p==='藏书'?'home()':"go('"+p+"')",page===p?'on':'')}
+function line(i,end=''){return '<button class="line" onclick="detail('+i+')">'+cover(i)+'<span>'+data[i][0]+'<small>'+data[i][1]+'</small></span>'+gap+end+'</button>'}
+function grid(ids){
+if(list&&!phone&&ids.length)return '<div class="line mut table"><span>书名</span><span>作者</span><span>分类</span><span>阅读状态</span></div>'+ids.map(i=>B('','<span class="row">'+cover(i)+data[i][0]+'</span><span>'+data[i][1]+'</span><span>'+data[i][2]+'</span><span>'+(data[i][6]||'未读')+'</span>','detail('+i+')','line table')).join('')
+return ids.length?list?ids.map(i=>line(i,'<span class="pill">'+(data[i][6]||'未读')+'</span>')).join(''):'<div class="grid">'+ids.map(i=>B('',cover(i)+'<b>'+data[i][0]+'</b><small>'+data[i][1]+'</small>','detail('+i+')','tile')).join('')+'</div>':'<p class="mut">这里暂时没有图书</p>'}
+function title(t,r=''){return '<div class="bar"><h1>'+t+'</h1>'+(r.startsWith('<small>')?'':gap)+r+'</div>'}
+function search(v){q=v;filter='全部';page='藏书';render()}
+function library(){
+let ids=page==='想买'?wish.slice():owned.filter(i=>filter==='全部'||(data[i][6]||'未读')===filter||data[i][2]===filter)
+if(sort)ids.reverse()
+let ai=false
+if(q&&page==='藏书'){
+let matches=ids.filter(i=>data[i].slice(0,4).join(' ').toLowerCase().includes(q.toLowerCase())||(i===7&&['lcx','刘慈欣','三體','9787536692930'].includes(q)))
+ai=/推荐|孤独|关于/.test(q)&&!data.some(d=>d[0]===q)
+ids=ai?ids.filter(i=>[1,3,10].includes(i)):q==='未读的书'?ids.filter(i=>!data[i][6]):matches
+}
+return title(q&&page==='藏书'?'搜索结果':page==='藏书'?'我的藏书':'愿望清单','<small>'+ids.length+' 册</small>'+gap+'<select onchange="sort=this.selectedIndex;render()"><option>默认排序</option><option '+(sort?'selected':'')+'>反向排序</option></select>'+B(list?'layout-grid':'list','', 'list=!list;render()','on'))+
+(page==='藏书'&&!q?'<div class="tabs">'+['全部','未读','在读','已读','文学','科幻','历史','哲学'].map(f=>B('',f,"filter='"+f+"';render()",filter===f?'on':'')).join('')+'</div>':'')+
+(ai?'<div class="box"><h3>✦ 白鲸推荐 · 示例</h3><p>从《局外人》开始，感受人与社会之间的疏离。再读《荒原狼》，看看孤独如何影响一个人对自我的认识。</p>'+B('message-circle','继续提问',"go('助手')",'on')+'</div>':'')+grid(ids)+(!ids.length?B('sparkles','试试「推荐关于孤独的书」',"search('推荐关于孤独的书')",'on'):'')
+}
+function book(){
+let [t,a,c,,,,state]=data[idx],has=owned.includes(idx),w=wish.includes(idx)
+return title('图书详情',B('arrow-left','返回','go(prev)'))+`<div class="hero">${cover(idx)}<div><h1>${t}</h1><p>${a}</p><span class="pill">${c}</span> <span class="pill">${has?'当前拥有':w?'想买':'未持有'}</span><div class="actions">${has?B('book-open',state||'未读',"data[idx][6]=({'未读':'在读','在读':'已读','已读':'未读'})[data[idx][6]||'未读'];render()",'solid'):B('plus','确认购入','acquire(idx);render()','solid')}${!has?B('heart',w?'取消想买':'想买','wish=wish.includes(idx)?wish.filter(x=>x!==idx):wish.concat(idx);render()'):''}</div></div></div>
+<h3>出版信息</h3><p class="mut">样例版本 · 平装本 · 中文版</p>${idx===7?'ISBN 9787536692930 · 三体系列 第 1 卷':''}
+<div class="box"><h3>流转记录</h3><p>${(historyLog[idx]||[idx<15?'2025.07.08　购买 · 京东':'暂无记录']).join('<br>')}</p>
+<div class="actions">${(has?['赠出','卖出','遗失','丢弃']:['受赠']).map(s=>B('',s,"eventForm('"+s+"')")).join('')}</div><div id="event"></div></div>`
+}
+function eventForm(s){document.querySelector('#event').innerHTML='<p>'+s+' · 模拟记录</p><input type=date value="2026-12-22"><input style="padding:12px 0" placeholder="平台或对方姓名（选填）">'+B('check','确认'+s,"record('"+s+"')",'solid')}
+function record(s){let [date,name]=document.querySelectorAll('#event input');historyLog[idx]=[...(historyLog[idx]||[idx<15?'2025.07.08　购买 · 京东':'暂无记录']),date.value+'　'+s+' '+esc(name.value)];if(s==='受赠')acquire(idx);else owned.splice(owned.indexOf(idx),1);go('详情')}
+function acquire(i){owned.push(i);wish=wish.filter(x=>x!==i)}
+function nextScan(){return [7,17,16,15].find(x=>!pending.includes(x))}
+function scan(){return title('连续入库',B('inbox','待确认 '+pending.length,"go('待确认')",'on'))+'<div class="tabs">'+['ISBN 条码','封面','版权页'].map((s,i)=>B('',s,'scanMode='+i+';render()',i===scanMode?'on':'')).join('')+'</div><div class="scan"><span>模拟取景 · 无需摄像头权限</span>'+(scanMode?'<div style="width:100px">'+cover(nextScan()??7)+'</div>':'<div class="barcode"><div></div>'+(nextScan()===7?'9787536692930':'DEMO · 00'+(nextScan()??0))+'</div>')+'<span>将'+['条码','封面','版权页'][scanMode]+'置于画面中央</span></div><div class="actions">'+B('scan-line','模拟识别一本','simulate()','solid')+B('check','结束扫描',"go('待确认')")+'</div><p>本批次 · '+pending.length+' 册</p>'+pending.map(i=>line(i,owned.includes(i)?'重复版本':'待确认')).join('')}
+function simulate(){let i=nextScan();if(i===undefined)return go('待确认');pending.unshift(i);if(!owned.includes(i))checked.add(i);render()}
+function review(){return title('待确认','<small>'+pending.length+' 册</small>')+'<p class="mut">核对 AI 建议后再写入藏书。重复版本需单独勾选。</p>'+pending.map(i=>'<div class="box"><div class="row"><input type="checkbox" style="width:19px;height:19px" '+(checked.has(i)?'checked':'')+' onchange="this.checked?checked.add('+i+'):checked.delete('+i+');render()">'+line(i)+'</div><p>'+(owned.includes(i)?'⚠ 已有此版本，勾选将新增副本':'✦ 建议分类 · '+data[i][2])+'</p><small>书名</small><input style="padding:8px;background:var(--bg)" value="'+esc(draft[i]||data[i][0])+'" onchange="draft['+i+']=this.value"></div>').join('')+(pending.length?B('check','确认入库 '+checked.size+' 册','confirmBooks()','solid'):B('scan-line','继续扫码',"go('扫码')",'on'))}
+let draft={}
+function confirmBooks(){if(!checked.size)return;for(let i of checked){let id=i;if(owned.includes(i)){id=data.length;data.push([...data[i]])}if(draft[i])data[id][0]=esc(draft[i]);acquire(id)}pending=pending.filter(i=>!checked.has(i));checked.clear();draft={};sort=1;home()}
+function settings(){return title('设置')+brand+'<div class="box">外观'+gap+'<div class="actions">'+['浅色','深色','跟随系统'].map((s,i)=>B('',s,"theme("+i+")",themeId===i?'on':'')).join('')+'</div></div>'+['本地藏书|'+owned.length+' 册','同步状态|仅演示 · 未联网','智能服务|Gemini · 预留 OpenAI','AI 修改|始终先确认','应用更新|GitHub Releases · 原型'].map(s=>'<div class="line">'+s.replace('|',gap)+'</div>').join('')}
+const media=matchMedia('(prefers-color-scheme:dark)');let themeId=2
+function theme(i){themeId=i;document.body.classList.toggle('dark',i===1||i===2&&media.matches);render()}
+media.onchange=()=>theme(themeId)
+function assistant(){return title('白鲸助手')+'<div class="box">✦ 以当前藏书为范围 · 示例问答<p>试试下面的问题，查看搜索结果如何回到书库。</p></div>'+['推荐关于孤独的书','未读的书','刘慈欣'].map(s=>B('arrow-up-right',s,"search('"+s+"')",'line')).join('')}
+function render(){
+document.querySelector('nav').innerHTML=B('monitor','Mac','phone=false;render()',!phone?'on':'')+B('smartphone','Android','phone=true;render()',phone?'on':'')+B('moon','', 'theme(document.body.classList.contains("dark")?0:1)')+'<small>交互原型 · 示例数据</small>'
+shell.className=phone?'phone':''
+shell.innerHTML=(phone?'':'<aside><div class="lights">●<span style="color:#ffbd44">●</span><span style="color:#31c555">●</span></div>'+brand+'<small>图书馆</small>'+links.slice(0,2).map(link).join('')+'<small>管理</small>'+links.slice(2,4).map(link).join('')+B('sparkles','白鲸助手',"go('助手')")+gap+link(links[4])+'</aside>')+
+'<main><header>'+(phone?brand+gap:'')+'<form onsubmit="search(this.elements[0].value.trim());return false">'+I('search')+'<input aria-label="搜索" placeholder="搜索书名、作者，或向白鲸提问" value="'+esc(page==='藏书'?q:'')+'">'+(q&&page==='藏书'?'<span onclick="home()" style="cursor:pointer">✕</span>':'')+'</form>'+(!phone?gap:'')+B('sparkles',phone?'':'智能查询',"go('助手')",'on')+B('plus',phone?'':'入库',"go('扫码')",'solid')+'</header><section><div class="'+(['藏书','想买'].includes(page)?'':'narrow')+'">'+({'详情':book,'扫码':scan,'待确认':review,'设置':settings,'助手':assistant}[page]||library)()+'</div></section>'+(phone?'<footer>'+links.map(link).join('')+'</footer>':'')+'</main>'
+}
+theme(2)
+</script></html>
+<!--ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
