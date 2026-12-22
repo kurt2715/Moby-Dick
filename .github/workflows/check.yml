@@ -1,0 +1,12 @@
+name: Search prototype
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/search.py
+      - run: bash mac/build.sh
+      - run: swiftc mac/Latest.swift tests/Race.swift -o build/race && build/race
