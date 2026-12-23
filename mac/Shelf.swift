@@ -37,6 +37,7 @@ struct Shelf:View{
  @AppStorage("mode") var mode="跟随系统"
  @AppStorage("grid") var grid=true
  @State private var memory=ShelfMemory()
+ @State private var expanded=false
  @State private var limit=240
  @State private var code=""
  @State private var pullArmed=false
@@ -158,7 +159,19 @@ struct Shelf:View{
             }
           }.frame(height:28)
        }
-       if !m.aiText.isEmpty{Text(m.aiText).textSelection(.enabled).lineLimit(8).padding().background(.teal.opacity(0.08),in:RoundedRectangle(cornerRadius:10))}
+       if !m.aiText.isEmpty{
+          HStack(alignment:.top,spacing:10){
+             Image(systemName:"sparkles").foregroundStyle(.teal)
+             if expanded{
+                 ScrollView{Text(m.aiText).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)}.frame(height:100)
+             }else{
+                 Text(m.aiText).textSelection(.enabled).lineLimit(2).frame(maxWidth:.infinity,alignment:.leading)
+             }
+             if m.aiText.count>40{Button(expanded ? "收起":"展开"){expanded.toggle()}.buttonStyle(.plain)}
+             Button{m.clearSmart()}label:{Image(systemName:"xmark")}.buttonStyle(.plain).help("返回本地查询")
+          }.padding(10).background(.teal.opacity(0.08),in:RoundedRectangle(cornerRadius:9))
+          .onChange(of:m.aiText){_,_ in expanded=false}
+       }
        if m.page=="pending"{
           HStack{
             Button("选择已补全"){m.selected=Set(m.shown.filter{!$0["title"].isEmpty}.map(\.id))}

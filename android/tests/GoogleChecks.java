@@ -10,6 +10,12 @@ public class GoogleChecks {
    try{whaleResult(new JSONObject(bad));throw new AssertionError();}
    catch(IllegalStateException expected){}
   }
-  System.out.println("Google API envelope checks passed");
+  var reply=new JSONObject("{\"ids\":[\"a\",\"b\",\"unknown\"],\"keywords\":[\"小说\"]}");
+  var exact=local.mobydick.app.CloudKt.smartResult(reply,java.util.Set.of("a","b"));
+  if(exact.getIds().size()!=2||!exact.getWords().isEmpty())throw new AssertionError("mixed results");
+  reply.remove("ids");
+  var related=local.mobydick.app.CloudKt.smartResult(reply,java.util.Set.of("a","b"));
+  if(!related.getWords().equals(java.util.List.of("小说")))throw new AssertionError("keyword fallback");
+  System.out.println("Google API envelope and AI result selection checks passed");
  }
 }

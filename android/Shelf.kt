@@ -28,7 +28,13 @@ class Shelf:Activity(){
  val busy=AtomicBoolean()
  val resync=AtomicBoolean()
  val cache=object:android.util.LruCache<String,Bitmap>(12*1024*1024){override fun sizeOf(k:String,b:Bitmap)=b.byteCount}
- var page="藏书";var filter="全部";var q="";var list=false;var asc=false;var offset=0
+ var page="藏书"
+  set(value){if(value!=field)smart=null;field=value}
+ var filter="全部"
+ var q=""
+  set(value){smart=null;field=value}
+ var list=false;var asc=false;var offset=0
+ private var smart:SmartResult?=null
  var scanner:Scanner?=null
  var result:((Uri)->Unit)?=null
  @Volatile var gen=0
@@ -48,7 +54,7 @@ class Shelf:Activity(){
  fun warn(t:String,m:String,f:()->Unit){AlertDialog.Builder(this).setTitle(t).setMessage(m).setPositiveButton("确认"){_,_->f()}.setNegativeButton("取消",null).show()}
  fun bg(net:Boolean=false,f:()->Unit){if(isDestroyed)return;(if(net)cloud else worker).execute{try{f()}catch(e:Exception){toast(e.message?:"操作失败")}}}
  fun scroll(v:View)=ScrollView(this).apply{addView(v)}
- private data class CatalogKey(val page:String,val term:String,val filter:String,val asc:Boolean,val list:Boolean,val offset:Int)
+ private data class CatalogKey(val page:String,val term:String,val filter:String,val asc:Boolean,val list:Boolean,val offset:Int,val smart:Boolean)
  private data class Anchor(val id:String,val index:Int,val y:Int)
  private val anchors=android.util.LruCache<CatalogKey,Anchor>(16)
  private var bookmark:(()->Unit)?=null
@@ -128,18 +134,54 @@ class Shelf:Activity(){
   modeButton.isSingleLine=true
   val canSwitch=page!="待确认"
   var current=emptyList<J>()
-  fun load(ai:Boolean=false){
+  val note=label("",13).apply{maxLines=2;ellipsize=TextUtils.TruncateAt.END}
+  val summary=box(true).apply{
+   background=round(card)
+   visibility=View.GONE
+   add(ScrollView(this@Shelf).apply{addView(note)},0,-2,1f)
+  }
+  fun showNote(text:String){
+   val area=summary.getChildAt(0)
+   area.layoutParams=area.layoutParams.apply{height=-2}
+   area.scrollTo(0,0)
+   note.text=text
+   note.maxLines=2
+   summary.visibility=if(text.isBlank())View.GONE else View.VISIBLE
+   note.setOnClickListener{
+    val expanded=note.maxLines==2
+    note.maxLines=if(expanded)Int.MAX_VALUE else 2
+    area.layoutParams=area.layoutParams.apply{height=if(expanded)dp(112) else -2}
+    area.scrollTo(0,0)
+   }
+  }
+  fun load(ai:Boolean=false,force:Boolean=false){
+   if(ai){
+    input.clearFocus()
+    getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken,0)
+   }
+   val result=smart
+   showNote(result?.let{it.label+" · "+it.answer.ifBlank{"查询完成"}}?:"")
    val term=q.trim().lowercase()
    val id=++gen
    val horizontal=list||!canSwitch
    val target=page;val selected=filter;val skip=offset
-   val key=CatalogKey(target,term,selected,asc,horizontal,skip)
+   val key=CatalogKey(target,term,selected,asc,horizontal,skip,result!=null)
    val order=if(asc)"asc" else "desc"
    bg{
     val status=when(target){"想买"->"wish";"待确认"->"pending";"回收站"->"trash";else->"library"}
     val simple=selected=="全部"&&!Regex("京东|当当|淘宝|今年|去年|未读|没读|受赠|买|卖出|赠出").containsMatchIn(term)
-    val args=if(simple&&term.isNotEmpty())arrayOf(isbn(term)?:term)else emptyArray<String>()
-    val where="(instr(body,'\"status\":\"$status\"')>0 OR instr(body,'\"status\": \"$status\"')>0)"+if(args.isEmpty())"" else " AND instr(search,?)>0"
+    val scope="(instr(body,'\"status\":\"$status\"')>0 OR instr(body,'\"status\": \"$status\"')>0)"
+    val args=when{
+     result!=null->(result.ids+result.words).toTypedArray()
+     simple&&term.isNotEmpty()->arrayOf(isbn(term)?:term)
+     else->emptyArray<String>()
+    }
+    val where=scope+when{
+     result==null->if(args.isEmpty())"" else " AND instr(search,?)>0"
+     result.ids.isNotEmpty()->" AND id IN ("+args.joinToString(","){"?"}+")"
+     result.words.isNotEmpty()->" AND ("+args.joinToString(" OR "){"instr(search,?)>0"}+")"
+     else->" AND 0"
+    }
     val rows=mutableListOf<J>()
     var total=0
     val limit=if(simple)"limit 60 offset $skip" else ""
@@ -150,7 +192,7 @@ class Shelf:Activity(){
       val j=J(c.getString(0))
       if(!simple){
        if(selected!="全部"&&!(when(selected){"现存"->j.stock()>0;"曾经拥有"->j.stock()==0;"多册"->j.optInt("volumes")>1;else->j.s("state")==selected}))continue
-       if(term.isNotEmpty()&&term !in c.getString(1)&&!j.hits(term))continue
+       if(result==null&&term.isNotEmpty()&&term !in c.getString(1)&&!j.hits(term))continue
        if(total++ !in skip until skip+60)continue
       }
       rows.add(j)
@@ -237,12 +279,23 @@ class Shelf:Activity(){
      if(skip>0)nav.add(button("上一页"){offset-=60;load()},0,-2,1f)
      if(total>skip+60)nav.add(button("下一页"){offset+=60;load()},0,-2,1f)
      if(target=="待确认"&&rows.isNotEmpty())nav.add(button("本页全部入库"){warn("确认入库","将本页 ${rows.size} 条记录加入藏书"){accept(rows)}},0,-2,1f)
-     if(ai&&(term.contains("推荐")||term.contains("关于")||rows.isEmpty()))ask(term,rows,id)
+     if(ai&&term.isNotBlank()&&(force||term.contains("推荐")||term.contains("关于")||rows.isEmpty())){
+      showNote("正在智能查询 · 当前显示本地结果")
+      ask(term,rows,scope){answer->
+       if(id==gen&&!isDestroyed){
+        if(answer==null)showNote("智能查询暂不可用，已保留本地结果")
+        else{smart=answer;offset=0;load()}
+       }
+      }
+     }
     }
    }
   }
   if(page=="藏书")bar.add(button("批量"){batch(current)},-2)
-  bar.add(button("✦ AI"){ask(q,current,gen)},-2)
+  bar.add(button("✦ AI"){
+   if(q.isBlank())toast("在搜索框中输入问题")
+   else{smart=null;offset=0;load(true,true)}
+  },-2)
   bar.add(button(if(asc)"入库 ↑" else "入库 ↓"){asc=!asc;offset=0;load()},-2)
   if(canSwitch){
    modeButton.setOnClickListener{list=!list;modeButton.text=if(list)"封面" else "列表";load()}
@@ -260,6 +313,8 @@ class Shelf:Activity(){
     },FrameLayout.LayoutParams(-2,-2))
    })
   }
+  summary.add(button("×"){smart=null;offset=0;load()}.apply{contentDescription="返回本地查询"},42)
+  panel.add(summary)
   grid.clipToPadding=true
   grid.setPadding(0,dp(4),0,dp(8))
   grid.setOnItemClickListener{_,_,i,_->current.getOrNull(i)?.let{detail(it)}}
@@ -269,7 +324,7 @@ class Shelf:Activity(){
    override fun beforeTextChanged(s:CharSequence?,a:Int,b:Int,c:Int){}
    override fun onTextChanged(s:CharSequence?,a:Int,b:Int,c:Int){}
   })
-  input.setOnEditorActionListener{_,_,_->load(true);true}
+  input.setOnEditorActionListener{_,_,_->smart=null;offset=0;load(true);true}
   refreshCatalog={load()}
   load()
  }

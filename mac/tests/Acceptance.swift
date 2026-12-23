@@ -180,6 +180,14 @@
           grid.contentView.scroll(to:.zero)
           grid.reflectScrolledClipView(grid.contentView)
         }
+        let pair=Array(model.snapshot.all.prefix(2))
+        model.smart=Model.SmartResult(["answer":"两本相关书目","ids":pair.map(\.id),"keywords":["测试"]],candidates:pair)
+        model.refresh()
+        await presented("list/library/2/fixture-00000")
+        check(model.shown.count==2,"智能结果不混入关键词扩展")
+        await preview("smart")
+        model.clearSmart()
+        await presented(all)
         await checkReturn("wall")
         await preview("wall")
         model.selecting=true

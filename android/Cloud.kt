@@ -8,23 +8,26 @@ import android.util.Base64
 
 fun Shelf.browser(link:String){runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(link)))}.onFailure{toast("没有可用浏览器")}}
 fun publicBook(j:J)=J().apply{for(k in listOf("id","title","author","translator","publisher","isbn","category","tags","description","state"))put(k,j.s(k).take(500))}
-fun Shelf.ask(term:String,current:List<J>,id:Int){
- if(term.isBlank())return toast("在搜索框中输入问题")
- toast("正在智能查询")
+data class SmartResult(val answer:String,val ids:List<String>,val words:List<String>){
+ val label get()=if(ids.isEmpty()&&words.isNotEmpty())"关键词相关" else "智能查询"
+}
+fun smartResult(r:J,candidates:Set<String>):SmartResult{
+ fun values(key:String):List<String>{
+  val a=r.optJSONArray(key)?:return emptyList()
+  return (0 until a.length()).map{a.optString(it).trim()}.filter{it.isNotEmpty()}.distinct()
+ }
+ val ids=values("ids").filter{it in candidates}
+ val words=if(ids.isEmpty())values("keywords").take(6).map{it.lowercase()} else emptyList()
+ return SmartResult(r.s("answer"),ids,words)
+}
+fun Shelf.ask(term:String,current:List<J>,statusWhere:String,done:(SmartResult?)->Unit){
  bg(true){
-  val rows=if(current.isEmpty())store.query("select body from books where body like '%library%' order by entered desc limit 30").map{J(it)}else current.take(30)
-  val r=store.call(J().put("op","ai").put("task","search").put("query",term).put("books",A(rows.map{publicBook(it)})))
-  val ids=r.optJSONArray("ids")?:A()
-  val keys=r.optJSONArray("keywords")?:A()
-  val keywords=(0 until keys.length()).map{keys.optString(it).lowercase()}.filter{it.isNotBlank()}.take(6)
-  val extra=if(keywords.isEmpty())emptyList()else store.query("select body from books where body like '%library%' and ("+keywords.joinToString(" or "){"instr(search,?)>0"}+") order by entered desc limit 30",*keywords.toTypedArray()).map{J(it)}
-  val matches=(rows.filter{j->(0 until ids.length()).any{ids.optString(it)==j.id()}}+extra).distinctBy{it.id()}.filter{it.s("status")=="library"}
-  runOnUiThread{
-   if(id!=gen||isDestroyed)return@runOnUiThread
-   val dialog=Dialog(this);val v=box();v.add(label("白鲸助手 · 本次参考 ${rows.size} 条",17,true));v.add(label(r.s("answer")))
-   matches.forEach{b->v.add(button(b.s("title")){dialog.dismiss();detail(b)})}
-   dialog.setContentView(scroll(v));dialog.show()
-  }
+  val result=runCatching{
+   val rows=if(current.isEmpty())store.query("select body from books where $statusWhere order by entered desc limit 30").map{J(it)}else current.take(30)
+   val r=store.call(J().put("op","ai").put("task",if(term.contains("推荐"))"recommend" else "search").put("query",term).put("books",A(rows.map{publicBook(it)})))
+   smartResult(r,rows.map{it.id()}.toSet())
+  }.getOrNull()
+  runOnUiThread{done(result)}
  }
 }
 fun Shelf.lookup(j:J,replace:Boolean){

@@ -11,7 +11,7 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
  let store=Store()
  let monitor=NWPathMonitor()
  var snapshot=Snapshot(all:[],service:Service(),count:0,conflicts:[:])
- var page="library" {didSet{if page != oldValue{detail=nil;changingSection=true;query="";filter="全部";selected=[];selecting=false;aiText="";changingSection=false;refresh()}}}
+ var page="library" {didSet{if page != oldValue{detail=nil;changingSection=true;smart=nil;query="";filter="全部";selected=[];selecting=false;aiText="";changingSection=false;refresh()}}}
  private var changingSection=false
  private var catalogDirty=false
  func deferCatalogRefresh(){catalogDirty=true;generation+=1}
@@ -20,7 +20,7 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
  }
  var edit:Book?
  var filter="全部"{didSet{refresh()}}
- var query=""{didSet{aiText="";refresh()}}
+ var query=""{didSet{smart=nil;refresh()}}
  var newest=true{didSet{refresh()}}
  var shown=[Book]()
  var amount=0
@@ -28,6 +28,20 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
  private var retryAfter=[String:Date]()
  var selected=Set<String>()
  var info="正在打开书库"
+ struct SmartResult:Sendable{
+    let ids:Set<String>
+    let keywords:[String]
+    let summary:String
+    init(_ result:[String:Any],candidates:[Book]){
+        let known=Set(candidates.map(\.id))
+        ids=known.intersection(result["ids"] as? [String] ?? [])
+        keywords=ids.isEmpty ? (result["keywords"] as? [String] ?? []).map{$0.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()}.filter{!$0.isEmpty} : []
+        summary=(keywords.isEmpty ? "智能查询":"关键词相关")+" · "+(result["answer"] as? String ?? "查询完成")
+    }
+    func matches(_ b:Book)->Bool{ids.contains(b.id)||keywords.contains{b.aliases.contains($0)}}
+ }
+ var smart:SmartResult?
+ func clearSmart(){smart=nil;refresh()}
  var aiText=""
  var error=""
  var busy=false
@@ -46,7 +60,8 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
     if changingSection{return}
     catalogDirty=false
     generation+=1
-    aiText=""
+    let answer=smart
+    aiText=answer?.summary ?? ""
     let id=generation,list=snapshot.all,section=page,f=filter,down=newest
     let text=query.trimmingCharacters(in:.whitespacesAndNewlines)
     if section=="settings"{return}
@@ -62,7 +77,7 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
                 case "全部":break
                 default:if b["state"] != f{return false}
                 }
-                return plan.test(b)
+                return answer?.matches(b) ?? plan.test(b)
             }
             if !down{result.reverse()}
             return (result,result.reduce(0){$0+$1.count})
@@ -179,20 +194,23 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
     let list=snapshot.all.filter{$0["status"]==page}
     if !force && (isbn13(q) != nil || list.contains(where:{$0.title==q || $0["author"]==q}) || !["推荐","哪些","关于","帮我","适合","为什么","类似"].contains(where:{q.contains($0)})){return}
     guard snapshot.service.ready else{aiText="未连接智能服务，已显示本地结果";return}
+    if smart != nil{clearSmart()}
     let key=generation
-    aiText="正在分析…"
+    aiText="正在智能查询 · 当前显示本地结果"
     Task{
        defer{checking=false}
        checking=true
        do{
-          let candidates=Array((shown.isEmpty ? list : shown).prefix(30))
+          let candidates=await Task.detached(priority:.userInitiated){
+             let plan=SearchPlan(q)
+             let hits=Array(list.lazy.filter{plan.test($0)}.prefix(30))
+             return hits.isEmpty ? Array(list.prefix(30)):hits
+          }.value
+          guard key==generation else{return}
           let result=try await snapshot.service.request("ai",["query":q,"task":q.contains("推荐") ? "recommend":"search","books":candidates.map(\.aiInfo)])
           guard key==generation else{return}
-          let ids=Set(result["ids"] as? [String] ?? []),keywords=result["keywords"] as? [String] ?? []
-          let extra=list.filter{b in ids.contains(b.id) || keywords.contains{!$0.isEmpty && b.aliases.contains($0.lowercased())}}
-          let known=Set(shown.map(\.id))
-          shown.append(contentsOf:extra.filter{!known.contains($0.id)});amount=shown.reduce(0){$0+$1.count}
-          aiText=(result["answer"] as? String ?? "查询完成")+" · 提供给 AI 的候选书目 \(candidates.count) 本"
+          smart=SmartResult(result,candidates:candidates)
+          refresh()
        }catch{if key==generation{aiText="AI 暂不可用 · "+error.localizedDescription}}
     }
  }
