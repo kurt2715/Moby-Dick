@@ -1,4 +1,38 @@
-import Foundation
+import AppKit
+
+actor MockDouban {
+  var uploaded = ""
+  let jpeg: String
+  init(_ jpeg: String) { self.jpeg = jpeg }
+  func receive(_ op: String, _ params: Row) throws -> Row {
+    switch op {
+    case "lookup":
+      let isbn = params["isbn"] as! String
+      let subject = params["subject"] as! String
+      precondition(
+        (isbn == "9780306406157" && subject == "")
+          || (isbn == "" && subject == "https://book.douban.com/subject/123"))
+      return [
+        "isbn": "9780306406157", "title": "合成版", "author": "测试作者",
+        "douban": "https://book.douban.com/subject/123", "base64": jpeg,
+      ]
+    case "coverPut":
+      let data = Data(base64Encoded: params["base64"] as! String)!
+      precondition(data.count <= 180000 && data.starts(with: [255, 216, 255]))
+      uploaded = params["key"] as! String
+      return ["ok": true]
+    case "sync":
+      let changes = params["changes"] as! [Row]
+      let acks = try changes.enumerated().map { i, c in
+        let book = Book(try parse(c["body"] as! String))
+        if !book["coverKey"].isEmpty { precondition(book["coverKey"] == uploaded) }
+        return ["rev": 100 + i, "token": c["token"]!, "id": c["id"]!] as Row
+      }
+      return ["acks": acks, "more": false, "cursor": 110, "changes": [Row](), "conflicts": [Row]()]
+    default: fatalError(op)
+    }
+  }
+}
 
 @main struct TransactionChecks {
   static func main() async throws {
@@ -119,6 +153,42 @@ import Foundation
       fatalError("stale pre-ack draft")
     } catch {}
     print("Ack-only replay and incremental snapshot checks passed")
+    let image = NSBitmapImageRep(
+      bitmapDataPlanes: nil, pixelsWide: 24, pixelsHigh: 32, bitsPerSample: 8, samplesPerPixel: 3,
+      hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    memset(image.bitmapData!, 180, image.bytesPerRow * 32)
+    let mock = MockDouban(
+      image.representation(using: .jpeg, properties: [:])!.base64EncodedString())
+    let api = Service(testTransport: { op, row in try await mock.receive(op, row) }, ready: true)
+    var draft = Book()
+    draft["title"] = "保留原名"
+    draft["isbn"] = "0-306-40615-2"
+    draft["douban"] = "https://book.douban.com/subject/123?from=book"
+    let enriched = try await api.match(draft, source: .isbn)
+    precondition(
+      enriched.title == "合成版" && !enriched["coverKey"].isEmpty && enriched["source"] == "豆瓣")
+    let only = try await api.match(draft, source: .subject, coverOnly: true)
+    precondition(only.title == "保留原名" && only["author"].isEmpty && !only["coverKey"].isEmpty)
+    let before = await mock.uploaded
+    precondition(before.isEmpty)
+    var other = draft
+    other["isbn"] = "9787536692930"
+    do {
+      _ = try await api.match(other, source: .subject, coverOnly: true)
+      fatalError("ISBN mismatch")
+    } catch {}
+    let offline = Service(
+      testTransport: { _, _ in throw URLError(.notConnectedToInternet) }, ready: true)
+    do {
+      _ = try await offline.match(draft, source: .isbn)
+      fatalError("network error expected")
+    } catch is URLError {}
+    _ = try await store.saveDraft(only)
+    _ = try await store.sync(api, progress: { _ in })
+    let uploadedKey = await mock.uploaded
+    precondition(uploadedKey == only["coverKey"])
+    print(
+      "Book lookup, cover-only preview, offline error, confirmation and cover sync checks passed")
     let db = store.db
     try db.set("seedCovers", "1")
     for i in 0..<17 {
@@ -132,7 +202,7 @@ import Foundation
       try await store.seedCovers { batch in batch.count == 15 }
       fatalError("failed batch must stop seeding")
     } catch {}
-    let uploaded = try db.query("SELECT key FROM meta WHERE key LIKE 'put.%'")
+    let uploaded = try db.query("SELECT key FROM meta WHERE key LIKE 'put.cover_%'")
     let marker = try db.meta("seedCovers")
     precondition(uploaded.count == 15 && marker == "1")
     try await store.seedCovers { batch in batch.count == 2 }

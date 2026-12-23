@@ -49,7 +49,7 @@ struct Shelf:View{
          if m.page=="settings"{SettingsPanel()}
          else if let b=m.current{Details(book:b)}
          else{catalog}
-      }
+      }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
     }
     .tint(.teal).preferredColorScheme(mode=="深色" ? .dark:mode=="浅色" ? .light:nil)
     .task{
@@ -127,7 +127,7 @@ struct Shelf:View{
             Button("确认所选入库"){m.confirm()}.disabled(m.selected.isEmpty).buttonStyle(.borderedProminent)
           }
        }
-       if m.shown.isEmpty{ContentUnavailableView(m.loaded ? "没有匹配的图书":"正在读取本地书库",systemImage:"books.vertical")}
+       if m.shown.isEmpty{ContentUnavailableView(m.loaded ? "没有匹配的图书":"正在读取本地书库",systemImage:"books.vertical").frame(maxWidth:.infinity,maxHeight:.infinity)}
        else{
         ScrollView{
          LazyVGrid(columns:grid && !m.selecting && m.page != "pending" ? [GridItem(.adaptive(minimum:158),spacing:12)] : [GridItem(.flexible())],spacing:18){
@@ -151,7 +151,7 @@ struct Shelf:View{
         .onChange(of:m.query){_,_ in limit=240}
         .onChange(of:m.page){_,_ in limit=240}
        }
-    }.padding(22)
+    }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).padding(22)
     #if UI_ACCEPTANCE
     .background(UIMarker(value:"list/\(m.page)/\(m.shown.count)/\(m.shown.first?.id ?? "-")"))
     #endif
@@ -194,16 +194,18 @@ struct Details:View{
  @Environment(Model.self) var m
  let book:Book
  var body:some View{
-    ScrollView{
-      VStack(alignment:.leading,spacing:18){
+    VStack(spacing:0){
         HStack{
             Button{m.detail=nil}label:{Label("返回",systemImage:"chevron.left")}
-            Text(book.title).font(.title.bold())
+            Text(book.title).font(.title.bold()).lineLimit(1).help(book.title)
             Spacer()
             if m.page=="pending" || m.page=="wish"{Button("确认入库"){m.edit=m.addCopy(book)}}
             Button(m.page=="trash" ? "恢复":"移至回收站"){m.remove(book)}
             if m.page != "trash"{Button("编辑"){m.edit=book}.buttonStyle(.borderedProminent).keyboardShortcut("e")}
-        }
+        }.padding(.horizontal,28).padding(.vertical,16)
+        Divider()
+        ScrollView{
+          VStack(alignment:.leading,spacing:18){
         HStack(alignment:.top,spacing:30){
             Jacket(title:book.title,sources:book.sources,width:185,status:m.page=="library" ? book["state"]:"")
             VStack(alignment:.leading,spacing:10){
@@ -217,25 +219,39 @@ struct Details:View{
         if !book["category"].isEmpty || !book["tags"].isEmpty{Text(book["category"]+"   "+book["tags"]).foregroundStyle(.secondary)}
         if !book["description"].trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{Text("说明").font(.headline);Text(book["description"]).textSelection(.enabled)}
         if !book.trades.isEmpty{
-            Divider()
-            Text("流转记录").font(.headline)
-            ForEach(book.trades.indices.reversed(),id:\.self){i in
-                let t=book.trades[i]
-                let count=t["count"] as? Int ?? 1
-                HStack{
-                    Text(t["date"] as? String ?? "").frame(width:115,alignment:.leading)
-                    Text(t["kind"] as? String ?? "")
-                    Text(book.volumes>1 && count%book.volumes==0 ? "\(count/book.volumes) 套（\(count) 册）":"\(count) 册")
-                    Text(t["platform"] as? String ?? "")
-                    Text(t["party"] as? String ?? "")
-                }
+            HStack{
+                Text("流转记录").font(.title3.bold())
+                Spacer()
+                Text("\(book.trades.count) 笔").foregroundStyle(.secondary)
             }
+            VStack(spacing:0){
+                tradeRow("日期","类型","数量","平台","交易对方",header:true)
+                ForEach(book.trades.indices.reversed(),id:\.self){i in
+                    Divider()
+                    let t=book.trades[i]
+                    let n=t["count"] as? Int ?? 0
+                    let amount=book.volumes>1 && n%book.volumes==0 ? "\(n/book.volumes) 套 · \(n) 册":"\(n) 册"
+                    tradeRow(t["date"] as? String ?? "",t["kind"] as? String ?? "",amount,t["platform"] as? String ?? "",t["party"] as? String ?? "")
+                }
+            }.background(.quaternary.opacity(0.35),in:RoundedRectangle(cornerRadius:10))
         }
       }.padding(28).frame(maxWidth:920)
       #if UI_ACCEPTANCE
       .background(UIMarker(value:"book/"+book.title))
       #endif
+        }
     }
+ }
+ func tradeRow(_ date:String,_ kind:String,_ amount:String,_ platform:String,_ party:String,header:Bool=false)->some View{
+    let tint:Color=header ? .secondary:([ "买入","受赠"].contains(kind) ? .teal:.orange)
+    return HStack(alignment:.center,spacing:12){
+        Text(date.isEmpty ? "—":date).monospacedDigit().frame(width:100,alignment:.leading)
+        Text(kind).fontWeight(.semibold).foregroundStyle(tint).frame(width:56,alignment:.leading)
+        Text(amount).monospacedDigit().frame(width:112,alignment:.leading)
+        Text(platform.isEmpty ? "—":platform).frame(maxWidth:.infinity,alignment:.leading)
+        Text(party.isEmpty ? "—":party).frame(maxWidth:.infinity,alignment:.leading)
+    }.font(header ? .caption.bold():.body).foregroundStyle(header ? Color.secondary:Color.primary)
+     .padding(.horizontal,16).padding(.vertical,header ? 10:14)
  }
  func field(_ label:String,_ value:String)->some View{
     HStack(alignment:.top){Text(label).foregroundStyle(.secondary).frame(width:78,alignment:.leading);Text(value.isEmpty ? "待核对":value)}

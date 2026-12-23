@@ -100,8 +100,7 @@ struct Jacket:View {
         .frame(width:width,height:width*1.44).clipShape(RoundedRectangle(cornerRadius:5))
         .overlay(alignment:.topTrailing){
             if !status.isEmpty{
-                VStack(spacing:-2){Image(systemName:"fish.fill");Text(status).font(.caption).bold()}
-                    .padding(4).foregroundStyle(status=="已读" ? Color.red:Color.teal).background(Color(nsColor:.windowBackgroundColor).opacity(0.63),in:Circle()).rotationEffect(.degrees(10)).offset(x:6,y:-9)
+                WhaleSeal(state:status).offset(x:13,y:-14)
             }
         }
         .task(id:sources){if let cached=Images.shared.cached(sources,size:width>160 ? 650:300){if image !== cached{image=cached};return};image=nil;let loaded=await Images.shared.load(sources,size:width>160 ? 650 : 300);if !Task.isCancelled{image=loaded}}
@@ -110,4 +109,73 @@ struct Jacket:View {
 
 extension Images {
     func configure(_ service:Service){api=service}
+}
+
+// Vector artwork preserves a crisp outline over book jackets at every backing scale.
+private struct WhaleSeal:View{
+    let state:String
+    var ink:Color{
+        switch state{
+        case "在读":return Color(red:0,green:0.40,blue:0.43)
+        case "已读":return Color(red:0.66,green:0.23,blue:0.14)
+        case "暂停":return Color(red:0.58,green:0.33,blue:0.06)
+        case "弃读":return Color(red:0.45,green:0.28,blue:0.49)
+        default:return Color(red:0.18,green:0.33,blue:0.46)
+        }
+    }
+    var symbol:String{
+        switch state{
+        case "在读":return "book.fill"
+        case "已读":return "star.fill"
+        case "暂停":return "pause.fill"
+        case "弃读":return "xmark"
+        default:return "zzz"
+        }
+    }
+    var body:some View{
+        VStack(spacing:-2){
+            ZStack(alignment:.top){
+                Canvas{ctx,size in
+                    ctx.scaleBy(x:size.width/72,y:size.height/50)
+                    let navy=Color(red:0.06,green:0.19,blue:0.27)
+                    var whale=Path()
+                    whale.move(to:CGPoint(x:5,y:33))
+                    whale.addQuadCurve(to:CGPoint(x:21,y:19),control:CGPoint(x:5,y:19))
+                    whale.addCurve(to:CGPoint(x:52,y:32),control1:CGPoint(x:38,y:17),control2:CGPoint(x:41,y:33))
+                    for (x,y,a,b) in [(58,27,57,32),(49,18,50,27),(60,23,57,17),(70,17,63,16),(62,28,70,25)]{
+                        whale.addQuadCurve(to:CGPoint(x:x,y:y),control:CGPoint(x:a,y:b))
+                    }
+                    whale.addCurve(to:CGPoint(x:28,y:48),control1:CGPoint(x:61,y:42),control2:CGPoint(x:44,y:49))
+                    whale.addQuadCurve(to:CGPoint(x:5,y:33),control:CGPoint(x:5,y:48))
+                    whale.closeSubpath()
+                    ctx.stroke(whale,with:.color(.white.opacity(0.9)),style:StrokeStyle(lineWidth:4,lineJoin:.round))
+                    ctx.fill(whale,with:.color(.white.opacity(0.87)))
+                    var wave=Path()
+                    wave.move(to:CGPoint(x:9,y:39))
+                    wave.addQuadCurve(to:CGPoint(x:55,y:38),control:CGPoint(x:30,y:49))
+                    wave.addQuadCurve(to:CGPoint(x:9,y:39),control:CGPoint(x:29,y:56))
+                    ctx.fill(wave,with:.color(.cyan.opacity(0.36)))
+                    ctx.stroke(whale,with:.color(navy),style:StrokeStyle(lineWidth:1.8,lineJoin:.round))
+                    var face=Path()
+                    face.move(to:CGPoint(x:7,y:35))
+                    face.addQuadCurve(to:CGPoint(x:16,y:35),control:CGPoint(x:11,y:39))
+                    if state=="在读" || state=="弃读"{
+                        ctx.fill(Path(ellipseIn:CGRect(x:18,y:28,width:5,height:5)),with:.color(navy))
+                        ctx.fill(Path(ellipseIn:CGRect(x:20,y:29,width:1.7,height:1.7)),with:.color(.white))
+                    }else{
+                        face.move(to:CGPoint(x:18,y:31))
+                        face.addQuadCurve(to:CGPoint(x:24,y:31),control:CGPoint(x:21,y:state=="已读" ? 26:35))
+                    }
+                    ctx.stroke(face,with:.color(navy),style:StrokeStyle(lineWidth:1.8,lineCap:.round))
+                    ctx.fill(Path(ellipseIn:CGRect(x:21,y:34,width:7,height:3.5)),with:.color(.pink.opacity(0.58)))
+                }.frame(width:86,height:60)
+                Image(systemName:symbol).font(.system(size:13,weight:.black)).foregroundStyle(ink)
+                    .padding(4).background(.white.opacity(0.88),in:Capsule()).offset(x:-13,y:1)
+            }
+            Text(state).font(.system(size:17,weight:.heavy,design:.rounded)).tracking(1)
+                .foregroundStyle(ink).padding(.horizontal,10).padding(.vertical,2)
+                .background(.white.opacity(0.88),in:Capsule())
+                .overlay(Capsule().strokeBorder(ink,lineWidth:1.6))
+        }.rotationEffect(.degrees(-9)).accessibilityElement(children:.ignore).accessibilityLabel("阅读状态，"+state)
+    }
 }

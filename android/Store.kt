@@ -103,7 +103,7 @@ class Store(val ctx:Context){
   while(maxOf(opt.outWidth,opt.outHeight)/opt.inSampleSize.coerceAtLeast(1)>1600)opt.inSampleSize=opt.inSampleSize.coerceAtLeast(1)*2
   return encode(BitmapFactory.decodeByteArray(bytes,0,bytes.size,opt)!!)
  }
- fun sync(){
+ fun sync(progress:(Long)->Unit={}){
   for(page in 0 until 50){
    val push=A()
    db.rawQuery("select id,body,rev,token from books where dirty=1 and conflict is null limit 10",null).use{c->while(c.moveToNext()){
@@ -132,6 +132,7 @@ class Store(val ctx:Context){
     }
     set("cursor",r.getLong("cursor").toString())
    }
+   progress(r.getLong("cursor"))
    if(!r.optBoolean("more")&&push.length()<10)return
   }
  }

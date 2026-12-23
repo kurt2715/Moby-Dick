@@ -28,6 +28,7 @@ fun Shelf.googleSettings(v:LinearLayout){
  })
  if(googleReady())v.add(button("退出登录并停止同步"){
   login.edit().remove("name").remove("pending").apply()
+  syncMessage=""
   home()
  })
 }
@@ -72,7 +73,7 @@ fun Context.runWhale(arg:J):J{
  val body=whaleRequest(arg).toString().toByteArray()
  repeat(2){attempt->
   val token=runCatching{
-   manager.getAuthToken(Account(name,GOOGLE),SCOPES,Bundle(),false,null,null).result.getString(AccountManager.KEY_AUTHTOKEN)
+   manager.getAuthToken(Account(name,GOOGLE),SCOPES,Bundle(),false,null,null).getResult(20,java.util.concurrent.TimeUnit.SECONDS).getString(AccountManager.KEY_AUTHTOKEN)
   }.getOrNull()
   check(!token.isNullOrBlank()&&login.getString("name",null)==name&&login.getString("deployment",null)==id){REAUTH}
   val c=URL("https://script.googleapis.com/v1/scripts/$id:run").openConnection() as HttpURLConnection
@@ -83,7 +84,8 @@ fun Context.runWhale(arg:J):J{
    c.setRequestProperty("Authorization","Bearer $token")
    c.setFixedLengthStreamingMode(body.size)
    c.outputStream.use{it.write(body)}
-   when(val code=c.responseCode){
+   val status=c.responseCode
+   when(val code=status){
     200->return whaleResult(J(c.inputStream.bufferedReader().use{it.readText()}))
     401->{manager.invalidateAuthToken(GOOGLE,token);if(attempt>0)error(REAUTH)}
     403->error("无访问权限，请检查 Google 项目和授权范围")

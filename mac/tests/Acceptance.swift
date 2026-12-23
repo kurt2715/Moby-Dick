@@ -136,6 +136,14 @@
       try data.write(to: baseDir.appendingPathComponent("result.json"), options: .atomic)
       exit(0)
     }
+    func preview(_ name:String) async {
+      try? await Task.sleep(for:.milliseconds(350))
+      let view=window.contentView!
+      let image=view.bitmapImageRepForCachingDisplay(in:view.bounds)!
+      view.cacheDisplay(in:view.bounds,to:image)
+      let png=image.representation(using:.png,properties:[:])!
+      try! png.write(to:baseDir.deletingLastPathComponent().appendingPathComponent("sample-"+name+".png"))
+    }
     func run(_ model: Model) async {
       if started { return }
       started = true
@@ -149,6 +157,19 @@
       measure("cold_ms", (Date().timeIntervalSince1970 - Double(args["WHALE_LAUNCH"]!)!) * 1000)
       check(model.amount == 15000 && !model.snapshot.service.ready, "合成库初始化")
       sample("launch")
+      if args["WHALE_PREVIEW"]=="1" {
+        let item=model.snapshot.all[0]
+        model.page="wish"
+        await presented("list/wish/0/-")
+        await preview("empty")
+        model.page="library"
+        model.detail=item.id
+        await presented("book/"+item.title)
+        await preview("detail")
+        model.edit=item
+        await preview("edit")
+        exit(0)
+      }
       if loops == 0 {
         try! finish()
         return

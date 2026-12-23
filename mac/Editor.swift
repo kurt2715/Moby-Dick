@@ -9,7 +9,7 @@ struct Editor:View{
  @State var working=false
  @State var message=""
  @State var suggestions=[String:String]()
- @State var confirm=false
+ @State var beforeLookup:Book?
  func field(_ key:String)->Binding<String>{
     Binding(get:{b[key]},set:{b[key]=$0})
  }
@@ -20,23 +20,31 @@ struct Editor:View{
     VStack(alignment:.leading){
         HStack{Text("图书资料").font(.title2.bold());Spacer();Button("取消"){if !saving.active{m.edit=nil}}.keyboardShortcut(.cancelAction);Button("保存"){save()}.keyboardShortcut(.defaultAction).disabled(working)}
         if !message.isEmpty{Text(message).foregroundStyle(.secondary)}
-        ScrollView{Form{
-            Section("封面与书目"){
-                HStack{
-                    Jacket(title:b.title,sources:b.sources,width:100)
-                    VStack(alignment:.leading,spacing:10){
-                       TextField("ISBN",text:field("isbn"))
-                       TextField("豆瓣条目",text:field("douban"))
-                       TextField("封面网址",text:field("url"))
-                       HStack{
-                         Button("豆瓣查询"){fetch()}
-                         Button("获取图片"){urlImage()}
-                         Button("上传封面"){upload()}
-                         Button("AI 补全"){ask()}
-                       }
+        if let previous=beforeLookup{
+            HStack{
+                Text("仅更新当前草稿，核对后再保存。").font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Button("撤回本次获取"){b=previous;beforeLookup=nil;message=""}
+            }
+        }
+        ScrollView{VStack(alignment:.leading,spacing:11){
+            HStack(alignment:.center,spacing:20){
+                Jacket(title:b.title,sources:b.sources,width:104)
+                VStack(alignment:.leading,spacing:10){
+                    lookupField("ISBN","isbn",.isbn)
+                    lookupField("豆瓣链接","douban",.subject)
+                    HStack{
+                        Text("封面网址").frame(width:65,alignment:.leading)
+                        TextField("https://",text:field("url"))
+                        Button("获取图片"){urlImage()}
+                    }
+                    HStack{
+                        Button("上传封面"){upload()}
+                        Button("AI 补全"){ask()}
+                        if !b["source"].isEmpty{Text("来源 · "+b["source"]).font(.caption).foregroundStyle(.secondary)}
                     }
                 }
-            }
+            }.padding(14).background(.quaternary.opacity(0.35),in:RoundedRectangle(cornerRadius:12))
             if !suggestions.isEmpty{
               Section("AI 修改建议 · 仅应用到当前草稿"){
                 ForEach(suggestions.keys.sorted(),id:\.self){k in
@@ -45,35 +53,69 @@ struct Editor:View{
                 }
               }
             }
-            Section("书籍信息"){
-                ForEach(editable.filter{$0.0 != "isbn"},id:\.0){key,label in TextField(label,text:field(key))}
+            Text("书籍信息").font(.headline)
+            formField("书名","title")
+            HStack(spacing:18){formField("作者","author");formField("国家","country")}
+            HStack(spacing:18){formField("译者","translator");formField("出版社","publisher")}
+            HStack(spacing:18){formField("出版日期","published");formField("分类","category")}
+            HStack(spacing:18){formField("标签","tags");formField("附带书","included")}
+            HStack{
                 Stepper("每套 \(b.volumes) 册",value:Binding(get:{b.volumes},set:{n in
                     if m.snapshot.all.first(where:{$0.id==b.id})==nil && b.trades.count==1 && b.trades[0]["count"] as? Int==b.volumes{b.trades[0]["count"]=n}
                     b.raw["volumes"]=n
                 }),in:1...9999)
-                if b["status"] != "wish"{Picker("阅读状态",selection:field("state")){ForEach(states,id:\.self){Text($0)}}}
-                TextField("说明",text:field("description"),axis:.vertical).lineLimit(3...20)
+                Spacer()
+                if b["status"] != "wish"{Picker("阅读状态",selection:field("state")){ForEach(states,id:\.self){Text($0)}}.frame(width:185)}
             }
             if b["status"]=="library"{transactions}
-        }.formStyle(.columns).padding(.horizontal,4)}.disabled(working)
-    }.padding(20).frame(width:710).frame(maxHeight:655)
+            HStack(alignment:.top){
+                Text("说明").frame(width:65,alignment:.leading)
+                TextField("选填",text:field("description"),axis:.vertical).lineLimit(2...20)
+            }
+        }.textFieldStyle(.roundedBorder).padding(.horizontal,4).padding(.vertical,8)}.disabled(working)
+    }.padding(20).frame(width:710).frame(maxHeight:710)
     #if UI_ACCEPTANCE
     .onAppear{Acceptance.shared.saveDraft = {save()}}
     #endif
  }
+ func lookupField(_ label:String,_ key:String,_ source:LookupSource)->some View{
+    HStack{
+        Text(label).frame(width:65,alignment:.leading)
+        TextField(source == .isbn ? "ISBN-10 或 ISBN-13":"粘贴豆瓣图书链接",text:field(key))
+        Button("资料及封面"){fetch(source,coverOnly:false)}.help("根据"+label+"获取图书资料和封面")
+        Button("仅封面"){fetch(source,coverOnly:true)}.help("只替换封面，保留图书资料")
+    }
+ }
+ func formField(_ title:String,_ key:String)->some View{
+    HStack{Text(title).frame(width:65,alignment:.leading);TextField("",text:field(key)).accessibilityLabel(title)}
+ }
  var transactions:some View{
-    Section("流转记录 · 按册填写"){
-        ForEach(b.trades.indices,id:\.self){i in
-            VStack{
-                HStack{
-                    TextField("日期",text:tradeField(i,"date"))
-                    Picker("方向",selection:tradeField(i,"kind")){ForEach(directions,id:\.self){Text($0)}}
-                    TextField("册数",value:Binding(get:{b.trades[i]["count"] as? Int ?? 1},set:{b.trades[i]["count"]=$0}),format:.number).frame(width:95)
-                }
-                HStack{TextField("平台",text:tradeField(i,"platform"));TextField("交易对方",text:tradeField(i,"party"))}
-            }
+    VStack(alignment:.leading,spacing:12){
+        HStack{
+            Text("流转记录").font(.headline)
+            Text(b.stock).foregroundStyle(.teal).fontWeight(.medium)
+            Spacer()
+            Button{b.trades.append(trade(b.volumes))}label:{Label("添加记录",systemImage:"plus")}
         }
-        HStack{Button("添加记录"){b.trades.append(trade(b.volumes))};Spacer();Text(b.stock)}
+        VStack(spacing:8){
+            HStack(spacing:10){
+                Text("日期").frame(width:114,alignment:.leading)
+                Text("类型").frame(width:95,alignment:.leading)
+                Text("册数").frame(width:60,alignment:.trailing)
+                Text("平台").frame(maxWidth:.infinity,alignment:.leading)
+                Text("交易对方").frame(maxWidth:.infinity,alignment:.leading)
+            }.font(.caption.bold()).foregroundStyle(.secondary)
+            ForEach(b.trades.indices,id:\.self){i in
+                Divider()
+                HStack(spacing:10){
+                    TextField("年-月-日",text:tradeField(i,"date")).monospacedDigit().frame(width:114)
+                    Picker("类型",selection:tradeField(i,"kind")){ForEach(directions,id:\.self){Text($0)}}.labelsHidden().frame(width:95)
+                    TextField("册数",value:Binding(get:{b.trades[i]["count"] as? Int ?? 1},set:{b.trades[i]["count"]=$0}),format:.number).multilineTextAlignment(.trailing).frame(width:60)
+                    TextField("选填",text:tradeField(i,"platform")).accessibilityLabel("平台").frame(maxWidth:.infinity)
+                    TextField("选填",text:tradeField(i,"party")).accessibilityLabel("交易对方").frame(maxWidth:.infinity)
+                }
+            }
+        }.padding(14).background(.quaternary.opacity(0.35),in:RoundedRectangle(cornerRadius:10))
     }
  }
  func upload(){
@@ -87,19 +129,20 @@ struct Editor:View{
     working=true;message="正在下载"
     Task{defer{working=false};do{try b.attach(await download(url),"网址");message="封面已预览"}catch{message=error.localizedDescription}}
  }
- func fetch(){
-    working=true;message="正在核对豆瓣条目…"
+ func fetch(_ source:LookupSource,coverOnly:Bool){
+    working=true;message="正在查询豆瓣…"
     Task{
         defer{working=false}
         do{
-            var draft=b
-            if !draft["douban"].isEmpty{draft["coverKey"]=""}
-            let result=try await m.snapshot.service.match(draft)
-            if result["coverKey"].isEmpty && !b["coverKey"].isEmpty{
-               var retained=result;retained["coverKey"]=b["coverKey"];b=retained
-            }else{b=result}
-            message="查询完成，保存前请核对资料"
-        }catch{message=error.localizedDescription}
+            let result=try await m.snapshot.service.match(b,source:source,coverOnly:coverOnly)
+            let attached=result["coverKey"] != b["coverKey"]
+            beforeLookup=b
+            b=result
+            if attached{
+                message=coverOnly ? "封面已预览，保存后上传。":"已获取图书资料和封面，保存后上传。"
+            }else{message="未取得新封面，已保留原封面。请核对资料或手动上传。"}
+        }catch is URLError{message="无法连接网络，未更改草稿。请检查网络后重试。"}
+        catch{message="查询失败 · "+error.localizedDescription}
     }
  }
  func ask(){

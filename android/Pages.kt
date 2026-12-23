@@ -16,15 +16,15 @@ fun Shelf.detail(j:J){
  val status=j.s("status")
  panel.add(box(true).apply{
   add(button("‹ 返回"){home()},-2)
-  add(label(j.s("title").ifBlank{"书名待补全"},18,true),0,-2,1f)
+  add(label(j.s("title").ifBlank{"书名待补全"},18,true).apply{maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END},0,-2,1f)
   add(button("编辑",true){edit(j)},-2)
  })
  panel.add(scroll(box().apply{
   add(box(true).apply{
    add(FrameLayout(this@detail).apply{
     addView(cover(j,140),-1,-1)
-    if(status=="library")addView(ReadingSeal(this@detail,j.s("state").ifBlank{"未读"}),FrameLayout.LayoutParams(dp(46),dp(44),Gravity.TOP or Gravity.END))
-   },112,174)
+    if(status=="library")addView(ReadingSeal(this@detail,j.s("state").ifBlank{"未读"}),FrameLayout.LayoutParams(dp(72),dp(68),Gravity.TOP or Gravity.END))
+   },124,188)
    add(box().apply{
     if(status=="library")add(label("现存 "+j.unit(),17,true).apply{setTextColor(accent);background=round(card)})
     for(k in names.keys.drop(1).take(6))add(label(names[k]+"　"+j.s(k).ifBlank{"待核对"},13))
@@ -35,12 +35,27 @@ fun Shelf.detail(j:J){
   if(j.s("douban").startsWith("https://book.douban.com/subject/"))add(button("打开豆瓣"){browser(j.s("douban"))})
   if(status=="library"){
    add(label("流转记录",16,true))
-   j.trades().rows().asReversed().forEach{r->add(label(r.s("date")+"  "+r.s("kind")+" "+j.unit(r.optInt("count"))+" "+r.s("platform")+" "+r.s("party"),14))}
+   fun record(date:String,kind:String,count:String,source:String,header:Boolean=false){
+    add(box(true).apply{
+     if(header)background=round(card)
+     add(label(date,13,header).apply{fontFeatureSettings="tnum"},94)
+     add(label(kind,13,header),46)
+     add(label(count,13,header),0,-2,1f)
+     add(label(source,13,header),0,-2,1.35f)
+    })
+   }
+   record("日期","类型","数量","平台 / 对方",true)
+   j.trades().rows().asReversed().forEach{r->
+    record(r.s("date").ifBlank{"—"},r.s("kind"),j.unit(r.optInt("count")),
+     listOf(r.s("platform"),r.s("party")).filter{it.isNotBlank()}.joinToString(" · ").ifBlank{"—"})
+   }
+   if(j.trades().length()==0)add(label("暂无流转记录",14))
+
   }
   if(status in listOf("wish","pending"))add(button("确认入库",true){warn("确认买入","新增 "+j.unit(j.optInt("volumes",1))){accept(listOf(j))}})
   if(status=="pending")add(button("移除暂存"){remove(j)})
   if(status=="trash")add(button("恢复"){val copy=J(j.toString()).put("status",j.s("previous").ifBlank{"library"});write(j,copy)})
- }))
+ }),-1,0,1f)
 }
 fun Shelf.write(before:J?,j:J)=bg{store.save(j,before?.toString());runOnUiThread{home();sync()}}
 fun Shelf.accept(rows:List<J>)=bg{
@@ -56,8 +71,11 @@ fun Shelf.accept(rows:List<J>)=bg{
 fun Shelf.remove(j:J){warn("移至回收站","保留历史记录，可恢复"){write(j,J(j.toString()).put("previous",j.s("status")).put("status","trash"))}}
 fun Shelf.edit(old:J,new:Boolean=false){
  val j=J(old.toString())
- val dialog=Dialog(this)
+ val dialog=Dialog(this,if(dark)android.R.style.Theme_DeviceDefault_NoActionBar else android.R.style.Theme_DeviceDefault_Light_NoActionBar)
  val layout=box()
+ layout.setOnApplyWindowInsetsListener{view,i->
+  view.setPadding(dp(8),i.systemWindowInsetTop,dp(8),i.systemWindowInsetBottom);i
+ }
  val v=box()
  val fields=mutableMapOf<String,EditText>()
  val photo=FrameLayout(this)
@@ -71,7 +89,9 @@ fun Shelf.edit(old:J,new:Boolean=false){
  fun addTrade(t:J){
   val date=field("日期",t.s("date"));val amt=field("数量",t.s("count"));val from=field("平台",t.s("platform"));val who=field("交易对方",t.s("party"))
   val kind=selection(listOf("买入","受赠","赠出","卖出","遗失","丢弃"),t.s("kind").replace("送人","赠出"))
-  trs.add(box(true).apply{add(date,0,-2,2f);add(kind,0,-2,2f);add(amt,0,-2,1f)})
+  date.apply{textSize=14f;hint="年-月-日"}
+  amt.inputType=android.text.InputType.TYPE_CLASS_NUMBER
+  trs.add(box(true).apply{add(date,0,-2,2.1f);add(kind,0,-2,1.7f);add(amt,0,-2,1f)})
   trs.add(box(true).apply{add(from,0,-2,1f);add(who,0,-2,1f)})
   lines.add{
    val n=amt.text.toString().toIntOrNull()?:0
@@ -81,62 +101,138 @@ fun Shelf.edit(old:J,new:Boolean=false){
    t.put("kind",kind.selectedItem).put("count",n).put("platform",from.text.toString()).put("party",who.text.toString()).put("date",date.text.toString())
   }
  }
+ val status=label("输入 ISBN 或豆瓣图书链接，获取书目与封面。",13)
+ var fetching=false
+ var saving=false
+ var fetchedPair:Pair<String,String>?=null
+ fun showStatus(msg:String,failed:Boolean=false){
+  status.text=msg
+  status.setTextColor(if(!failed)accent else android.graphics.Color.parseColor(if(dark)"#FFAB96" else "#A1311B"))
+ }
  fun commit(){
+  if(fetching)return toast("正在获取资料，请稍候")
+  if(saving)return
   try{
    collect()
-   val n=j.s("volumes").ifBlank{"1"}.toInt();require(n in 1..9999)
+   val n=j.s("volumes").ifBlank{"1"}.toIntOrNull()
+   require(n!=null&&n in 1..9999){"每套册数须为 1 到 9999"}
    j.put("volumes",n).put("state",read.selectedItem)
    val code=j.s("isbn")
-   if(code.isNotEmpty()&&code!=old.s("isbn"))j.put("isbn",isbn(code)?:error("ISBN 无效"))
-   require(j.s("title").isNotBlank()||code.isNotEmpty()){"请输入书名或 ISBN"}
+   if(code.isNotEmpty()&&(new||code!=old.s("isbn")))j.put("isbn",isbn(code)?:error("ISBN 无效"))
+   require(j.s("title").isNotBlank()||code.isNotEmpty()){"请输入书名或 ISBN，或先用豆瓣链接获取信息"}
    j.put("trades",A(lines.map{it()}))
    require(j.stock()>=0||j.stock()==old.stock()){"现存数量不能为负数"}
    if(j.stock()>old.stock())j.put("entered",System.currentTimeMillis()).remove("entryEstimated")
-   if((new||j.s("isbn")!=old.s("isbn"))&&j.s("isbn").isNotBlank()&&j.s("douban").isBlank())j.put("lookup",true)
+   val pair=j.s("isbn") to j.s("douban")
+   if(fetchedPair==pair)j.remove("lookup")
+   else if(new||pair!=(old.s("isbn") to old.s("douban"))){
+    if(pair.first.isNotBlank()||pair.second.isNotBlank())j.put("lookup",true) else j.remove("lookup")
+   }
    val saved=J(j.toString())
+   saving=true
    bg{
-    if(saved.s("isbn").isNotEmpty()&&(new||saved.s("isbn")!=old.s("isbn")))require(match(saved.s("isbn"))==null){"ISBN 已在库，请编辑原记录"}
-    store.save(saved,if(new)null else old.toString())
-    runOnUiThread{dialog.dismiss();home();sync()}
+    try{
+     if(saved.s("isbn").isNotEmpty()&&(new||saved.s("isbn")!=old.s("isbn")))require(match(saved.s("isbn"))==null){"ISBN 已在库，请编辑原记录"}
+     store.save(saved,if(new)null else old.toString())
+     runOnUiThread{
+      if(dialog.isShowing){dialog.dismiss();home()}
+      toast(if(googleReady())"已保存到本机，等待同步" else "已保存到本机，登录后可同步")
+      sync()
+     }
+    }catch(e:Exception){runOnUiThread{saving=false;toast(e.message?:"保存失败，请重试")}}
    }
   }catch(e:Exception){toast(e.message?:"检查输入")}
  }
- layout.add(box(true).apply{add(button("取消"){dialog.dismiss()},-2);add(label(if(new)"新增图书" else "编辑图书",17,true),0,-2,1f);add(button("保存",true){commit()},-2)})
+ layout.add(box(true).apply{
+  add(button("取消"){if(!saving)dialog.dismiss()},-2)
+  add(label(if(new)"新增图书" else "编辑图书",17,true),0,-2,1f)
+  add(button("确认保存",true){commit()},-2)
+ })
  layout.add(scroll(v),-1,0,1f)
- v.setPadding(dp(12),0,dp(12),dp(24));v.add(photo,98,140);refresh()
- fun getPhoto(mode:String,data:Uri?=null){
-  collect();val copy=J(j.toString());val rev=++photoRev
-  toast("正在读取…")
+ v.setPadding(dp(8),0,dp(8),dp(24))
+ refresh()
+ fun getPhoto(mode:String,data:Uri?=null,onlyCover:Boolean=false){
+  if(saving)return
+  collect()
+  val source=J(j.toString())
+  val copy=J(j.toString())
+  val rev=++photoRev
+  fetching=true
+  showStatus(if(mode=="豆瓣"&&!onlyCover)"正在获取书目和封面…" else "正在读取封面…")
   bg(true){
-   if(mode=="豆瓣")lookup(copy,true)
-   else{
-    val stream=if(data!=null)contentResolver.openInputStream(data)!! else{
-      val u=URL(copy.s("url"));require(u.protocol=="https")
-      u.openConnection().apply{connectTimeout=8000;readTimeout=9000}.getInputStream()
+   try{
+    if(mode=="豆瓣"){
+     val raw=copy.s("isbn")
+     val url=copy.s("douban")
+     require(raw.isNotBlank()||url.isNotBlank()){"请填写 ISBN 或豆瓣图书链接"}
+     if(raw.isNotBlank())copy.put("isbn",isbn(raw)?:error("ISBN 校验失败，请检查数字"))
+     if(url.isNotBlank()){
+      val id=Regex("""https?://book[.]douban[.]com/subject/([0-9]{1,15})/?(?:[?#].*)?""").matchEntire(url)?.groupValues?.get(1)
+      require(id!=null){"请使用 book.douban.com/subject/数字/ 格式的图书链接"}
+      copy.put("douban","https://book.douban.com/subject/$id/")
+     }
+     check(googleReady()){"请先在设置登录 Google。离线时可手动填写书名保存"}
+     lookup(copy,true)
+    }else{
+     val stream=if(data!=null)contentResolver.openInputStream(data)?:error("无法读取图片") else{
+      require(copy.s("url").startsWith("https://")){"请填写 HTTPS 图片地址"}
+      URL(copy.s("url")).openConnection().apply{connectTimeout=8000;readTimeout=9000}.getInputStream()
+     }
+     val bytes=ByteArrayOutputStream()
+     stream.use{val buf=ByteArray(8192);while(true){val n=it.read(buf);if(n<0)break;bytes.write(buf,0,n);require(bytes.size()<12000000){"图片不能超过 12 MB"}}}
+     copy.put("coverKey",store.fromBytes(bytes.toByteArray()))
     }
-    val bytes=ByteArrayOutputStream()
-    stream.use{val buf=ByteArray(8192);while(true){val n=it.read(buf);if(n<0)break;bytes.write(buf,0,n);require(bytes.size()<12000000)}}
-    copy.put("coverKey",store.fromBytes(bytes.toByteArray()))
-   }
-   runOnUiThread{
-    if(dialog.isShowing&&rev==photoRev&&(fields["isbn"]!!.text.isBlank()||fields["isbn"]!!.text.toString().trim()==copy.s("isbn"))){
-     for((k,f)in fields)if(f.text.isBlank()&&copy.s(k).isNotEmpty())f.setText(copy.s(k))
-     j.put("coverKey",copy.s("coverKey")).put("source",mode);refresh()
-     toast("已预览，保存后生效")
+    runOnUiThread{
+     if(!dialog.isShowing||rev!=photoRev)return@runOnUiThread
+     fetching=false
+     val keys=if(mode=="豆瓣")listOf("isbn","douban") else if(mode=="网址")listOf("url") else emptyList()
+     if(keys.any{fields.getValue(it).text.toString().trim()!=source.s(it)}){
+      showStatus("输入已更改，请重新获取",true)
+      return@runOnUiThread
+     }
+     if(mode=="豆瓣"&&!onlyCover){
+      for((k,f)in fields)if((f.text.isBlank()||k in keys)&&copy.s(k).isNotEmpty())f.setText(copy.s(k))
+      fetchedPair=copy.s("isbn") to copy.s("douban")
+     }
+     if(copy.s("coverKey")!=source.s("coverKey")){
+      j.put("coverKey",copy.s("coverKey")).put("source",mode);refresh()
+      showStatus(if(mode=="豆瓣"&&!onlyCover)"已补全空白字段并预览封面，核对后确认保存。" else "封面已预览，确认保存后生效。")
+     }else showStatus("书目已查询，未获取到封面。可上传图片或使用图片 URL。",true)
+    }
+   }catch(e:Exception){
+    val reason=when(e){
+     is java.net.SocketTimeoutException->"连接超时，请稍后重试"
+     is java.net.UnknownHostException,is java.net.ConnectException->"请检查网络，联网后重试"
+     else->e.message?.take(120)?:"请检查输入或图片格式"
+    }
+    runOnUiThread{
+     if(dialog.isShowing&&rev==photoRev){fetching=false;showStatus("获取失败 · $reason",true)}
     }
    }
   }
  }
- v.add(box(true).apply{
-  add(button("上传封面"){result={getPhoto("上传",it)};startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*"),2)},-2)
-  add(button("图片 URL"){getPhoto("网址")},-2)
-  add(button("豆瓣获取"){getPhoto("豆瓣")},-2)
- })
- for((k,name)in names){
-   val f=field(name,j.s(k));fields[k]=f
-   if(k=="description"){f.isSingleLine=false;f.minLines=3}
-   v.add(box(true).apply{add(label(name,13),80);add(f,0,-2,1f)})
+ fun fieldRow(k:String){
+  val name=names.getValue(k)
+  val f=field(name,j.s(k));fields[k]=f
+  if(k=="description"){f.isSingleLine=false;f.minLines=3}
+  v.add(box(true).apply{add(label(name,13),76);add(f,0,-2,1f)})
  }
+ fieldRow("isbn");fieldRow("douban")
+ v.add(box(true).apply{
+  add(photo,96,136)
+  add(box().apply{
+   add(button("获取书目和封面",true){getPhoto("豆瓣")})
+   add(button("仅获取封面"){getPhoto("豆瓣",onlyCover=true)})
+   add(button("上传封面"){
+    result={getPhoto("上传",it)}
+    runCatching{startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*"),2)}.onFailure{result=null;showStatus("无法打开图片选择器",true)}
+   })
+   add(button("从图片 URL 获取"){getPhoto("网址")})
+  },0,-2,1f)
+ })
+ fieldRow("url")
+ v.add(status)
+ for(k in names.keys)if(k !in fields)fieldRow(k)
  v.add(button("Gemini 建议分类、标签与说明"){
   collect();val arg=J().put("op","ai").put("task","enrich").put("query","为这本书推荐分类、标签和简介").put("books",A().put(publicBook(j)))
   bg(true){val r=store.call(arg).getJSONObject("suggestion")
@@ -145,12 +241,27 @@ fun Shelf.edit(old:J,new:Boolean=false){
  })
  v.add(label("阅读状态"));v.add(read)
  if(j.s("status")=="library"){
- v.add(label("流转记录 · 数量按册填写",16,true));v.add(trs)
+ v.add(label("流转记录 · 数量按册填写",16,true))
+ v.add(box(true).apply{
+  background=round(card)
+  add(label("日期",13,true),0,-2,2.1f)
+  add(label("类型",13,true),0,-2,1.7f)
+  add(label("册数",13,true),0,-2,1f)
+ })
+ v.add(trs)
  if(new)addTrade(trade()) else j.trades().rows().forEach{addTrade(it)}
  v.add(button("＋ 新增记录"){addTrade(trade(fields["volumes"]!!.text.toString().toIntOrNull()?:1))})
  }
  if(!new&&j.s("status")!="trash")v.add(button("移至回收站"){dialog.dismiss();remove(old)})
- dialog.setContentView(layout);dialog.show();dialog.window?.setLayout(-1,-1)
+ dialog.setContentView(layout)
+ dialog.window?.apply{
+  if(android.os.Build.VERSION.SDK_INT>=30){
+   setDecorFitsSystemWindows(false)
+   insetsController?.setSystemBarsAppearance(if(dark)0 else 24,24)
+  }
+  setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+ }
+ dialog.show();dialog.window?.setLayout(-1,-1)
 }
 fun Shelf.match(code:String)=store.query("select body from books where body like ?", "%$code%").map{J(it)}.firstOrNull{it.s("status")!="trash"&&isbn(it.s("isbn"))==code}
 fun Shelf.scan(panel:LinearLayout){

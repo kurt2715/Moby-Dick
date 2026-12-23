@@ -19,7 +19,9 @@ class ReadingSeal(context:Context,val state:String):View(context){
  init{contentDescription="阅读状态 $state"}
  override fun onDraw(c:Canvas){
   c.save();c.scale(width/72f,height/68f)
-  pen.style=Paint.Style.FILL;pen.color=Color.argb(218,255,253,245);c.drawPath(whale,pen)
+  // Only the artwork has a halo, leaving cover typography visible between strokes.
+  pen.style=Paint.Style.STROKE;pen.strokeWidth=4.4f;pen.color=Color.argb(196,255,255,255);c.drawPath(whale,pen)
+  pen.style=Paint.Style.FILL;pen.color=Color.argb(190,255,253,245);c.drawPath(whale,pen)
   pen.style=Paint.Style.STROKE;pen.strokeWidth=2.4f;pen.color=Color.rgb(23,61,80);c.drawPath(whale,pen)
   c.drawArc(6f,31f,16f,38f,22f,125f,false,pen)
   if(state=="在读")c.drawCircle(21f,31f,1.9f,pen) else c.drawArc(18f,29f,24f,33f,if(state=="已读")191f else 11f,158f,false,pen)
@@ -29,7 +31,7 @@ class ReadingSeal(context:Context,val state:String):View(context){
    pen.color=if(outline)Color.WHITE else tint
    pen.style=if(outline)Paint.Style.STROKE else Paint.Style.FILL;pen.strokeWidth=4f
    pen.textSize=15f;c.drawText(mark,24f,14f,pen)
-   pen.textSize=18f;c.drawText(state,36f,64f,pen)
+   pen.textSize=19f;c.drawText(state,36f,64f,pen)
   }
   c.restore()
  }

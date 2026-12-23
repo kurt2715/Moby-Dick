@@ -1,25 +1,78 @@
 import Foundation
 
+enum LookupSource {
+  case isbn, subject
+  func params(_ book: Book) throws -> Row {
+    switch self {
+    case .isbn:
+      guard let code = isbn13(book["isbn"]) else { throw Failure("请填写有效的 ISBN") }
+      return ["isbn": code, "subject": ""]
+    case .subject:
+      let text = book["douban"].trimmingCharacters(in: .whitespacesAndNewlines)
+      guard let url = URL(string: text), url.scheme == "https", url.host == "book.douban.com",
+        url.path.range(of: "^/subject/[0-9]{1,15}/?$", options: .regularExpression) != nil
+      else {
+        throw Failure("请填写有效的豆瓣图书链接，例如 https://book.douban.com/subject/2567698/")
+      }
+      return ["isbn": "", "subject": "https://book.douban.com" + url.path]
+    }
+  }
+}
 struct Service: @unchecked Sendable {
+  #if TRANSACTION_TEST
+    var testTransport: (@Sendable (String, Row) async throws -> Row)? = nil
+  #endif
   var ready = false
   func request(_ op: String, _ params: Row) async throws -> Row {
+    #if TRANSACTION_TEST
+      if let testTransport { return try await testTransport(op, params) }
+    #endif
     guard ready else { throw Failure("请在设置中登录 Google") }
     return try await GoogleSession.shared.run(params.merging(["op": op]) { _, v in v })
   }
-  func match(_ book: Book) async throws -> Book {
+  func match(_ book: Book, source: LookupSource? = nil, coverOnly: Bool = false) async throws
+    -> Book
+  {
     var b = book
-    let row = try await request(
-      "lookup", ["isbn": isbn13(b["isbn"]) ?? b["isbn"], "subject": b["douban"]])
-    if let isbn = row["isbn"] as? String, !b["isbn"].isEmpty, isbn13(isbn) != isbn13(b["isbn"]) {
-      throw Failure("返回的 ISBN 不匹配")
-    }
-    for key in [
-      "title", "author", "country", "translator", "publisher", "published", "isbn", "douban", "url",
-    ] where b[key].isEmpty { b[key] = row[key] as? String ?? "" }
-    if b["coverKey"].isEmpty, let base = row["base64"] as? String,
-      let bytes = Data(base64Encoded: base)
+    let mode = source ?? (b["douban"].isEmpty ? .isbn : .subject)
+    let row = try await request("lookup", try mode.params(book))
+    if let expected = isbn13(book["isbn"]), let returned = row["isbn"] as? String,
+      !returned.isEmpty,
+      isbn13(returned) != expected
     {
-      try b.attach(bytes, "豆瓣")
+      throw Failure("豆瓣条目与 ISBN 不匹配，未更改任何资料")
+    }
+    if !coverOnly {
+      for key in [
+        "title", "author", "country", "translator", "publisher", "published", "isbn", "douban",
+      ] {
+        if let value = row[key] as? String, !value.isEmpty, source != nil || b[key].isEmpty {
+          b[key] = value
+        }
+      }
+    }
+    if source != nil || b["coverKey"].isEmpty {
+      var attached = false
+      if let base = row["base64"] as? String, let bytes = Data(base64Encoded: base) {
+        do {
+          try b.attach(bytes, "豆瓣")
+          attached = true
+        } catch {}
+      }
+      let urlString = row["url"] as? String ?? ""
+      if !attached, let url = secureURL(urlString), url.host?.hasSuffix(".doubanio.com") == true {
+        do {
+          try b.attach(await download(url), "豆瓣")
+          attached = true
+        } catch { if coverOnly { throw error } }
+      }
+      if attached {
+        b["url"] = urlString
+      } else if coverOnly {
+        throw Failure("未取得可用封面，原封面已保留")
+      } else if b["coverKey"].isEmpty && b["url"].isEmpty {
+        b["url"] = urlString
+      }
     }
     return b
   }

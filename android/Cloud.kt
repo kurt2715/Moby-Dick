@@ -33,17 +33,40 @@ fun Shelf.lookup(j:J,replace:Boolean){
  for(k in names.keys)if(j.s(k).isBlank()&&r.s(k).isNotBlank())j.put(k,r.s(k))
  if(r.s("base64").isNotEmpty()&&(replace||j.s("coverKey").isEmpty())){
   j.put("coverKey",store.fromBytes(Base64.decode(r.s("base64").substringAfter(','),0))).put("source","豆瓣")
+ }else if(r.s("base64").isBlank()&&(replace||j.s("coverKey").isEmpty())){
+  runCatching{
+   val u=java.net.URL(r.s("url"))
+   require(u.protocol=="https"&&u.host.endsWith(".doubanio.com"))
+   val c=u.openConnection() as java.net.HttpURLConnection
+   c.instanceFollowRedirects=false;c.connectTimeout=8000;c.readTimeout=10000
+   c.setRequestProperty("Referer","https://book.douban.com/")
+   try{
+    val bytes=java.io.ByteArrayOutputStream()
+    c.inputStream.use{input->val buf=ByteArray(8192);while(true){val n=input.read(buf);if(n<0)break;require(bytes.size()+n<=8000000);bytes.write(buf,0,n)}}
+    j.put("coverKey",store.fromBytes(bytes.toByteArray())).put("source","豆瓣")
+   }finally{c.disconnect()}
+  }
  }
  require(r.s("title").isNotEmpty()||r.s("base64").isNotEmpty()||r.s("douban").isNotEmpty()){"未找到匹配资料"}
  j.remove("lookup")
 }
+fun Shelf.syncStatus(message:String){
+ runOnUiThread{syncMessage=message;syncLabel?.text=message}
+}
 fun Shelf.sync(manual:Boolean=false){
  if(isDestroyed)return
- if(!busy.compareAndSet(false,true)){resync.set(true);return}
+ if(!busy.compareAndSet(false,true)){resync.set(true);if(manual)toast("同步进行中");return}
  bg(true){
   try{
    if(!googleReady()){if(manual)toast("未配置同步服务");return@bg}
-   store.sync()
+   syncStatus("正在连接 Google…")
+   var previous=store.meta("cursor").toLongOrNull()?:0
+   store.sync{cursor->
+    syncStatus("正在同步 · 已处理至第 $cursor 条")
+    if(cursor!=previous)runOnUiThread{if(!isDestroyed&&!nested)refreshCatalog?.invoke()}
+    previous=cursor
+   }
+
    var updates=false
    for(body in store.query("select body from books where body like '%lookup%'")){
     val j=J(body);if(!j.optBoolean("lookup")||j.s("status")=="trash")continue
@@ -59,15 +82,30 @@ fun Shelf.sync(manual:Boolean=false){
     }
    }
    if(updates)store.sync()
-   runOnUiThread{if(manual)toast("同步完成");if(!nested&&page=="待确认"&&!isDestroyed&&currentFocus !is EditText)home()}
-  }catch(e:Exception){if(manual)toast("同步失败："+e.message)}
+   val pending=store.query("select count(*) from books where dirty=1").first()
+   val count=store.query("select count(*) from books").first()
+   val conflicts=store.query("select count(*) from books where conflict is not null").first()
+   val summary="本地 $count 条 · 待上传 $pending 条 · 冲突 $conflicts 条"
+   syncStatus(if(pending=="0"&&conflicts=="0")"已同步 · $count 条" else "仍有记录待处理")
+   runOnUiThread{if(!isDestroyed&&page=="设置"&&!nested){if((conflicts!="0"||pending!="0")&&manual)home() else countsLabel?.text=summary}
+    if(manual)toast(summary);if(updates&&!nested&&!isDestroyed)refreshCatalog?.invoke()}
+  }catch(e:Exception){
+    val msg="同步失败："+when(e){
+     is java.net.SocketTimeoutException->"连接超时，请检查网络后重试"
+     is java.io.IOException->"无法连接 Google，请检查网络"
+     is IllegalStateException->e.message
+     else->e.javaClass.simpleName
+    }
+    syncStatus(msg)
+    if(manual)toast(msg)}
   finally{busy.set(false);if(resync.getAndSet(false))runOnUiThread{sync()}}
  }
 }
 fun Shelf.settings(panel:LinearLayout){
  val v=box();panel.add(scroll(v))
- val status=label("读取本地状态…")
+ val status=label("读取本地状态…");countsLabel=status
  v.add(status)
+ syncLabel=label(syncMessage,13);v.add(syncLabel!!)
  v.add(button("立即同步",true){sync(true)})
  v.add(button("回收站"){page="回收站";home()})
  v.add(button("检查 GitHub 更新"){updateCheck()})

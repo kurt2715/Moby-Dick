@@ -23,6 +23,7 @@ for i in range(runs):
         env=dict(os.environ,WHALE_LOOPS=str(loops if i==runs-1 else 0))
         env['WHALE_LAUNCH']=str(time.time())
         subprocess.run([str(exe),'--test-dir',str(target),'-ApplePersistenceIgnoreState','YES'],env=env,timeout=90+5*loops,check=True)
+        if env.get('WHALE_PREVIEW')=='1':sys.exit(0)
         current=json.loads((target/'result.json').read_text())
         print('launch',i+1,current['cold_ms'],flush=True)
         for key,vals in current.items():results.setdefault(key,[]).extend(vals)

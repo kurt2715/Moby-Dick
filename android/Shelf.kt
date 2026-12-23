@@ -17,10 +17,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.Locale
 
 class Shelf:Activity(){
+ val imageNetwork=Executors.newFixedThreadPool(2)
  val cloud=Executors.newSingleThreadExecutor()
  val store by lazy{Store(applicationContext)}
  private val worker=Executors.newSingleThreadExecutor()
  val pool=Executors.newFixedThreadPool(2)
+ val periodicSync=object:Runnable{
+  override fun run(){if(!isDestroyed&&!isFinishing){if(googleReady()&&!busy.get())sync();root.postDelayed(this,90000L)}}
+ }
  val busy=AtomicBoolean()
  val resync=AtomicBoolean()
  val cache=object:android.util.LruCache<String,Bitmap>(12*1024*1024){override fun sizeOf(k:String,b:Bitmap)=b.byteCount}
@@ -45,7 +49,7 @@ class Shelf:Activity(){
  fun bg(net:Boolean=false,f:()->Unit){if(isDestroyed)return;(if(net)cloud else worker).execute{try{f()}catch(e:Exception){toast(e.message?:"操作失败")}}}
  fun scroll(v:View)=ScrollView(this).apply{addView(v)}
  fun startPage():LinearLayout{
-  scanner?.stop();scanner=null;gen++;root.removeAllViews()
+  countsLabel=null;syncLabel=null;refreshCatalog=null;scanner?.stop();scanner=null;gen++;root.removeAllViews()
   val content=box();root.add(content,-1,0,1f)
   root.add(box(true).apply{for(s in listOf("藏书","想买","扫码","待确认","设置"))add(button(s,page==s){q="";offset=0;filter="全部";page=s;home()},0,48,1f)})
   return content
@@ -63,9 +67,13 @@ class Shelf:Activity(){
   home()
   getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback)
  }
- override fun onResume(){super.onResume();scanner?.start();sync()}
- override fun onPause(){scanner?.stop();super.onPause()}
- override fun onDestroy(){getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback);worker.shutdown();pool.shutdown();cloud.shutdown();super.onDestroy()}
+ override fun onResume(){super.onResume();scanner?.start();sync();root.removeCallbacks(periodicSync);root.postDelayed(periodicSync,90000L)}
+ override fun onPause(){root.removeCallbacks(periodicSync);scanner?.stop();super.onPause()}
+ override fun onDestroy(){getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback);worker.shutdown();pool.shutdown();cloud.shutdown();imageNetwork.shutdownNow();super.onDestroy()}
+ var countsLabel:TextView?=null
+ var syncLabel:TextView?=null
+ var syncMessage=""
+ var refreshCatalog:(()->Unit)?=null
  var nested=false
  override fun onBackPressed(){if(nested||page!="藏书"){if(!nested)page="藏书";home()}else super.onBackPressed()}
  override fun onActivityResult(r:Int,c:Int,d:Intent?){super.onActivityResult(r,c,d);if(r==GOOGLE_PICK){onAccount(c,d);return};if(c==-1)d?.data?.let{result?.invoke(it)};result=null}
@@ -79,7 +87,7 @@ class Shelf:Activity(){
      val key="$k-$w"
      val b=cache.get(key)?:run{
       val file=store.file(k)
-      if(!file.exists()&&googleReady()&&seenCovers.add(k))bg(true){
+      if(!file.exists()&&googleReady()&&seenCovers.add(k))imageNetwork.execute{
        runCatching{
         val data=store.call(J().put("op","coverGet").put("key",k)).getString("base64")
         store.receive(k,Base64.decode(data,0))
@@ -183,6 +191,7 @@ class Shelf:Activity(){
    override fun onTextChanged(s:CharSequence?,a:Int,b:Int,c:Int){}
   })
   input.setOnEditorActionListener{_,_,_->load(true);true}
+  refreshCatalog={load()}
   load()
  }
 }
