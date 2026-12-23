@@ -160,6 +160,27 @@
       if args["WHALE_PREVIEW"]=="1" {
         let item=model.snapshot.all[0]
         UserDefaults.standard.set(true,forKey:"grid")
+        func checkReturn(_ name:String) async {
+          try? await Task.sleep(for:.milliseconds(450))
+          let views=allViews(window.contentView!).compactMap{$0 as? NSScrollView}
+          let original=views.max{($0.documentView?.frame.height ?? 0)<($1.documentView?.frame.height ?? 0)}!
+          original.contentView.scroll(to:NSPoint(x:0,y:1273))
+          original.reflectScrolledClipView(original.contentView)
+          try? await Task.sleep(for:.milliseconds(350))
+          let start=original.contentView.bounds.origin.y
+          check(start>1000,"预滚动")
+          model.openOrSelect(item)
+          await presented("book/"+item.title)
+          model.detail=nil
+          await presented(all)
+          try? await Task.sleep(for:.milliseconds(350))
+          let grid=allViews(window.contentView!).compactMap{$0 as? NSScrollView}.max{($0.documentView?.frame.height ?? 0)<($1.documentView?.frame.height ?? 0)}!
+          check(grid.window != nil && abs(grid.contentView.bounds.origin.y-start)<1,"返回位置 "+name+" "+String(describing:grid.contentView.bounds.origin.y))
+          print("Return position",name,start)
+          grid.contentView.scroll(to:.zero)
+          grid.reflectScrolledClipView(grid.contentView)
+        }
+        await checkReturn("wall")
         await preview("wall")
         model.selecting=true
         model.openOrSelect(item)
@@ -169,6 +190,7 @@
         check(model.selected.isEmpty,"取消封面选择")
         model.selecting=false
         UserDefaults.standard.set(false,forKey:"grid")
+        await checkReturn("list")
         await preview("list")
         UserDefaults.standard.set(true,forKey:"grid")
         model.page="wish"

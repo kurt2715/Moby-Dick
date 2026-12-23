@@ -48,7 +48,13 @@ class Shelf:Activity(){
  fun warn(t:String,m:String,f:()->Unit){AlertDialog.Builder(this).setTitle(t).setMessage(m).setPositiveButton("确认"){_,_->f()}.setNegativeButton("取消",null).show()}
  fun bg(net:Boolean=false,f:()->Unit){if(isDestroyed)return;(if(net)cloud else worker).execute{try{f()}catch(e:Exception){toast(e.message?:"操作失败")}}}
  fun scroll(v:View)=ScrollView(this).apply{addView(v)}
+ private data class CatalogKey(val page:String,val term:String,val filter:String,val asc:Boolean,val list:Boolean,val offset:Int)
+ private data class Anchor(val id:String,val index:Int,val y:Int)
+ private val anchors=android.util.LruCache<CatalogKey,Anchor>(16)
+ private var bookmark:(()->Unit)?=null
  fun startPage():LinearLayout{
+  bookmark?.invoke()
+  bookmark=null
   countsLabel=null;syncLabel=null;refreshCatalog=null;scanner?.stop();scanner=null;gen++;root.removeAllViews()
   val content=box();root.add(content,-1,0,1f)
   root.add(box(true).apply{for(s in listOf("藏书","想买","扫码","待确认","设置"))add(button(s,page==s){q="";offset=0;filter="全部";page=s;home()},0,48,1f)})
@@ -127,6 +133,7 @@ class Shelf:Activity(){
    val id=++gen
    val horizontal=list||!canSwitch
    val target=page;val selected=filter;val skip=offset
+   val key=CatalogKey(target,term,selected,asc,horizontal,skip)
    val order=if(asc)"asc" else "desc"
    bg{
     val status=when(target){"想买"->"wish";"待确认"->"pending";"回收站"->"trash";else->"library"}
@@ -151,6 +158,8 @@ class Shelf:Activity(){
     }
     runOnUiThread{
      if(id!=gen||isDestroyed)return@runOnUiThread
+     bookmark?.invoke()
+     val anchor=anchors.get(key)
      current=rows
      info.text="$total 条 · 第 ${skip/60+1} 页"
      grid.numColumns=if(horizontal)1 else if(target=="想买"||resources.configuration.screenWidthDp<355)2 else 3
@@ -178,7 +187,7 @@ class Shelf:Activity(){
          val jacket=FrameLayout(this@Shelf)
          jacket.addView(cover(j,100),FrameLayout.LayoutParams(-1,-1))
          if(target=="藏书"&&state in listOf("未读","在读","已读")){
-          jacket.addView(ReadingSeal(this@Shelf,state),FrameLayout.LayoutParams(dp(48),dp(46),Gravity.END or Gravity.TOP))
+          jacket.addView(ReadingSeal(this@Shelf,state),FrameLayout.LayoutParams(dp(54),dp(54),Gravity.END or Gravity.TOP))
          }
          add(jacket,-1,145)
         }
@@ -194,6 +203,34 @@ class Shelf:Activity(){
          if(target=="待确认")add(line(if(j.optBoolean("lookup"))"待联网补全" else "点击核对并入库",12))
         },if(horizontal)0 else -1,-2,if(horizontal)1f else 0f)
        }
+      }
+     }
+     if(anchor!=null && rows.isNotEmpty()){
+      val pos=rows.indexOfFirst{it.id()==anchor.id}.takeIf{it>=0}?:anchor.index.coerceAtMost(rows.lastIndex)
+      // GridView can ignore setSelectionFromTop in touch mode. Correct the
+      // row and its clipped pixels before displaying the first frame.
+      grid.viewTreeObserver.addOnPreDrawListener(object:android.view.ViewTreeObserver.OnPreDrawListener{
+       override fun onPreDraw():Boolean{
+        grid.viewTreeObserver.removeOnPreDrawListener(this)
+        if(id!=gen)return true
+        val cols=grid.numColumns.coerceAtLeast(1)
+        var previous=Int.MAX_VALUE
+        for(step in 0..rows.size){
+         val top=grid.getChildAt(0)?:break
+         val delta=(pos/cols-grid.firstVisiblePosition/cols)*(top.height+grid.verticalSpacing)+top.top-grid.paddingTop-anchor.y
+         if(delta==0||delta==previous)break
+         previous=delta
+         grid.scrollListBy(delta.coerceIn(-grid.height/2,grid.height/2))
+        }
+        return true
+       }
+      })
+     }
+     bookmark={
+      val first=grid.firstVisiblePosition
+      val child=grid.getChildAt(0)
+      if(first in rows.indices && child!=null){
+       anchors.put(key,Anchor(rows[first].id(),first,child.top-grid.paddingTop))
       }
      }
      nav.removeAllViews()

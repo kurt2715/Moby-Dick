@@ -1,11 +1,42 @@
 import SwiftUI
 import Vision
 
+private final class ShelfMemory {var y:CGFloat=0}
+
+private struct ShelfAnchor:NSViewRepresentable {
+    let memory:ShelfMemory
+    final class Probe:NSView {
+        var memory:ShelfMemory?
+        override func viewDidMoveToWindow(){
+            super.viewDidMoveToWindow()
+            guard window != nil, let scroll=enclosingScrollView,let memory else{return}
+            let clip=scroll.contentView
+            let target=memory.y
+            if target>0{
+                DispatchQueue.main.async{[weak self] in
+                    guard self?.window != nil else{return}
+                    clip.scroll(to:NSPoint(x:0,y:target))
+                    scroll.reflectScrolledClipView(clip)
+                }
+            }
+            NotificationCenter.default.removeObserver(self)
+            NotificationCenter.default.addObserver(self,selector:#selector(scrolled),name:NSView.boundsDidChangeNotification,object:clip)
+        }
+        @objc func scrolled(){
+            guard window != nil,let scroll=enclosingScrollView else{return}
+            memory?.y=max(0,scroll.contentView.bounds.origin.y)
+        }
+    }
+    func makeNSView(context:Context)->Probe{let v=Probe();v.memory=memory;return v}
+    func updateNSView(_ view:Probe,context:Context){view.memory=memory}
+}
+
 struct Shelf:View{
  @Bindable var m:Model
  @Environment(\.scenePhase) var phase
  @AppStorage("mode") var mode="跟随系统"
  @AppStorage("grid") var grid=true
+ @State private var memory=ShelfMemory()
  @State private var limit=240
  @State private var code=""
  @State private var pullArmed=false
@@ -47,9 +78,12 @@ struct Shelf:View{
             Divider()
          }
          if m.page=="settings"{SettingsPanel()}
-         else if let b=m.current{Details(book:b)}
+         else if let detail=m.current{Details(book:detail).id(detail.id)}
          else{catalog}
       }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+    }
+    .onChange(of:[m.page,m.query,m.filter,String(grid)]){_,_ in
+        memory=ShelfMemory()
     }
     .tint(.teal).preferredColorScheme(mode=="深色" ? .dark:mode=="浅色" ? .light:nil)
     .task{
@@ -150,13 +184,13 @@ struct Shelf:View{
              if limit<m.shown.count {
                 Color.clear.frame(height:1).onAppear{limit+=120}
              }
-         }.padding(.vertical,8)
+         }.padding(.vertical,8).background(ShelfAnchor(memory:memory))
         }
         .scrollBounceBehavior(.always,axes:.vertical)
         .onScrollGeometryChange(for:Bool.self){geometry in
             geometry.contentOffset.y+geometry.contentInsets.top < -48
         } action:{_,pulled in
-            if pulled && m.page=="library" && m.edit==nil && !pullArmed{
+            if pulled && m.detail==nil && m.page=="library" && m.edit==nil && !pullArmed{
                 pullArmed=true
                 m.manualSync()
             }
@@ -241,6 +275,13 @@ struct Details:View{
         HStack{
             Button{m.detail=nil}label:{Label("返回",systemImage:"chevron.left")}
             Text(book.title).font(.title.bold()).lineLimit(1).help(book.title)
+            if m.page=="library"{
+                Text(book.stock).font(.callout.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(book.count>0 ? Color.teal : Color.secondary)
+                    .padding(.horizontal,10).padding(.vertical,4)
+                    .background((book.count>0 ? Color.teal : Color.secondary).opacity(0.12),in:Capsule())
+                    .fixedSize()
+            }
             Spacer()
             if m.page=="pending" || m.page=="wish"{Button("确认入库"){m.edit=m.addCopy(book)}}
             Button(m.page=="trash" ? "恢复":"移至回收站"){m.remove(book)}
@@ -249,10 +290,9 @@ struct Details:View{
         Divider()
         ScrollView{
           VStack(alignment:.leading,spacing:18){
-        HStack(alignment:.top,spacing:30){
+        HStack(alignment:.top,spacing:36){
             Jacket(title:book.title,sources:book.sources,width:185,status:m.page=="library" && states.contains(book["state"]) ? book["state"]:"")
             VStack(alignment:.leading,spacing:10){
-                if m.page=="library"{Text(book.stock).font(.title2.bold()).foregroundStyle(.teal).padding(10).frame(maxWidth:.infinity,alignment:.leading).background(.teal.opacity(0.09),in:RoundedRectangle(cornerRadius:10))}
                 ForEach(columns,id:\.0){k,label in field(label,book[k])}
                 if book.volumes>1{field("分册","每套 \(book.volumes) 册")}
                 if !book["included"].isEmpty{field("附带书",book["included"])}

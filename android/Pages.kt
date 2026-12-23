@@ -25,16 +25,24 @@ fun Shelf.detail(j:J){
   setPadding(0,dp(6),0,dp(12))
   add(button("‹ 返回"){home()},-2)
   add(label(j.s("title").ifBlank{"书名待补全"},18,true).apply{maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END},0,-2,1f)
+  if(status=="library"){
+   add(label("现存 "+j.unit(),12,true).apply{
+    setTextColor(if(j.stock()>0)accent else ink)
+    setPadding(dp(9),dp(4),dp(9),dp(4))
+    background=round(card).apply{cornerRadius=dp(20).toFloat()}
+   },-2)
+   add(Space(this@detail),8,1)
+  }
   add(button("编辑",true){edit(j)}.apply{minimumWidth=dp(68);minimumHeight=dp(46)},-2)
  })
  panel.add(scroll(box().apply{
   add(box(true).apply{
    add(FrameLayout(this@detail).apply{
     addView(cover(j,140),-1,-1)
-    if(status=="library"&&j.s("state") in listOf("未读","在读","已读"))addView(ReadingSeal(this@detail,j.s("state")),FrameLayout.LayoutParams(dp(72),dp(68),Gravity.TOP or Gravity.END))
-   },124,188)
+    if(status=="library"&&j.s("state") in listOf("未读","在读","已读"))addView(ReadingSeal(this@detail,j.s("state")),FrameLayout.LayoutParams(dp(76),dp(76),Gravity.TOP or Gravity.END))
+   },if(resources.configuration.screenWidthDp<360)102 else 124,188)
+   add(Space(this@detail),16,1)
    add(box().apply{
-    if(status=="library")add(label("现存 "+j.unit(),17,true).apply{setTextColor(accent);background=round(card)})
     for(k in names.keys.drop(1).take(6))add(label(names[k]+"　"+j.s(k).ifBlank{"待核对"},13))
    },0,-2,1f)
   })
