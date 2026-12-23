@@ -20,15 +20,14 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
  @Published var shown=[Book]()
  @Published var amount=0
  private var again=false
- private var nextRetry=Date.distantPast
+ private var retryAfter=[String:Date]()
  @Published var selected=Set<String>()
  @Published var info="正在打开书库"
  @Published var aiText=""
  @Published var error=""
  @Published var busy=false
  @Published var loaded=false
- @Published var endpoint=""
- @Published var secret=""
+ @Published var signing=false
  @Published var duplicate:Book?
  @Published var addCode=false
  @Published var batch=false
@@ -36,7 +35,7 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
  @Published var checking=false
  var generation=0
  var started=false
- var pendingTasks=Set<String>()
+
  var current:Book?{snapshot.all.first{$0.id==detail}}
  func refresh(){
     generation+=1
@@ -67,9 +66,24 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
  func start()async{
     guard !started else{return};started=true
     await reload()
-    endpoint=snapshot.service.endpoint;secret=snapshot.service.secret
+    if await GoogleSession.shared.restore(){await store.setLogin(true);await reload()}
     monitor.pathUpdateHandler={ [weak self] path in if path.status == .satisfied{Task{@MainActor in self?.online()}} }
     monitor.start(queue:DispatchQueue(label:"whale.network"))
+ }
+ func login(){
+    guard !signing,!busy else{return}
+    signing=true
+    Task{
+        defer{signing=false}
+        do{
+            let connected=snapshot.service.ready
+            if connected{try await GoogleSession.shared.signOut()}
+            else{try await GoogleSession.shared.signIn()}
+            await store.setLogin(!connected)
+            await reload()
+            if !connected{online()}
+        }catch{self.error=error.localizedDescription}
+    }
  }
  func reload()async{
     do{
@@ -80,6 +94,7 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
         refresh()
     }catch{self.error=error.localizedDescription}
  }
+ func updateProgress(_ text:String){info=text}
  func online(){
     guard loaded,snapshot.service.ready else{return}
     if busy{again=true;return}
@@ -90,17 +105,17 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
             if again{again=false;online()}
         }
         do{
-            try await store.sync(snapshot.service)
-            await reload()
+            if try await store.sync(snapshot.service,progress:{text in await self.updateProgress(text)}){await reload()}
             info=snapshot.count>0 ? "待上传 \(snapshot.count) 条":snapshot.conflicts.isEmpty ? "已同步 · "+Date.now.formatted(date:.omitted,time:.shortened) : "请处理同步冲突"
-        }catch{info="同步待重试 · "+error.localizedDescription}
+        }catch{if snapshot.count>0{await reload()};info="同步待重试 · "+error.localizedDescription}
         for var b in snapshot.all where ["pending","library"].contains(b["status"]) && b["title"].isEmpty && !b["isbn"].isEmpty{
-           if edit?.id==b.id{continue}
+           if edit?.id==b.id || (retryAfter[b.id] ?? .distantPast)>Date(){continue}
+           retryAfter[b.id]=Date().addingTimeInterval(600)
            do{
               b=try await snapshot.service.match(b)
               guard !b["title"].isEmpty,edit?.id != b.id else{continue}
               try await store.save([b]);await reload();again=true
-           }catch{info="待补全 · "+error.localizedDescription;break}
+           }catch{info="待补全 · "+error.localizedDescription;if error is URLError{retryAfter[b.id]=nil;break}}
         }
     }
  }
@@ -151,7 +166,7 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
        checking=true
        do{
           let candidates=Array((shown.isEmpty ? list : shown).prefix(30))
-          let result=try await snapshot.service.request("ai",["query":q,"task":q.contains("推荐") ? "recommend":"search","books":candidates.map(\.raw)])
+          let result=try await snapshot.service.request("ai",["query":q,"task":q.contains("推荐") ? "recommend":"search","books":candidates.map(\.aiInfo)])
           guard key==generation else{return}
           let ids=Set(result["ids"] as? [String] ?? []),keywords=result["keywords"] as? [String] ?? []
           let extra=list.filter{b in ids.contains(b.id) || keywords.contains{!$0.isEmpty && b.aliases.contains($0.lowercased())}}

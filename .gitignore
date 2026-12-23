@@ -11,3 +11,5 @@ service.json
 source-*.json
 *.apk
 *.jks
+google.json
+client_secret*.json

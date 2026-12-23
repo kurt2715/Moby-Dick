@@ -100,7 +100,7 @@ struct Editor:View{
  func ask(){
     working=true;message="正在获取 AI 建议…"
     Task{defer{working=false};do{
-        let result=try await m.snapshot.service.request("ai",["task":"enrich","query":"补全书目、分类、标签和说明","books":[b.raw]])
+        let result=try await m.snapshot.service.request("ai",["task":"enrich","query":"补全书目、分类、标签和说明","books":[b.aiInfo]])
         let fields=result["suggestion"] as? Row ?? [:]
         suggestions.removeAll()
         for key in editable.map(\.0)+["description"]{
@@ -147,13 +147,9 @@ struct SettingsPanel:View{
           Button("打开数据目录"){NSWorkspace.shared.open(baseDir)}
        }
        Section("同步与 Gemini"){
-          TextField("服务地址",text:$m.endpoint)
-          SecureField("访问密钥",text:$m.secret)
+          Text(m.snapshot.service.ready ? "Google 已登录" : "登录 Google 后启用同步、豆瓣和 Gemini。本地功能可离线使用。")
           HStack{
-             Button("保存连接"){
-                let api=Service(endpoint:m.endpoint,secret:m.secret)
-                Task{do{try await m.store.configure(api);await m.reload();m.online()}catch{m.error=error.localizedDescription}}
-             }
+             Button(m.signing ? "请在浏览器中授权…" : m.snapshot.service.ready ? "退出 Google" : "登录 Google"){m.login()}.disabled(m.signing || m.busy)
              Button("立即同步"){m.online()}.disabled(!m.snapshot.service.ready || m.busy)
              Text(m.info)
           }

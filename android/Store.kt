@@ -58,6 +58,7 @@ class Store(val ctx:Context){
 
  init{
    ctx.assets.open("library.sql").bufferedReader().use{it.readText()}.lines().joinToString("\n"){it.substringBefore("--")}.split(';').map{it.trim()}.filter{it.isNotEmpty()}.forEach{db.rawExec(it)}
+   db.execSQL("delete from meta where key in ('secret','endpoint')")
  }
  fun file(k:String):File{require(k.matches(Regex("[a-zA-Z0-9_-]+")));return File(covers,"$k.jpg")}
  fun query(sql:String,vararg a:String):List<String> = db.rawQuery(sql,a).use{c->buildList{while(c.moveToNext())add(c.getString(0))}}
@@ -77,18 +78,7 @@ class Store(val ctx:Context){
    db.execSQL("update books set body=?,search=?,entered=?,dirty=1,token=? where id=?",arrayOf(j.toString(),index+" "+alias,j.optLong("entered"),uid(),j.id()))
   }
  }
- fun call(arg:J):J{
-  val ep=meta("endpoint")
-  require(ep.matches(Regex("https://script.google.com/macros/s/[a-zA-Z0-9_-]+/exec"))&&meta("secret").isNotBlank()){"请先在设置配置云端"}
-  val c=URL(ep).openConnection() as HttpURLConnection
-  c.connectTimeout=12000;c.readTimeout=45000;c.doOutput=true;c.setRequestProperty("Content-Type","application/json")
-  try{
-   c.outputStream.use{it.write(arg.put("secret",meta("secret")).toString().toByteArray())}
-   val r=J(c.inputStream.bufferedReader().use{it.readText()})
-   if(r.has("error"))error(r.s("error").take(100))
-   return r
-  }finally{c.disconnect()}
- }
+ fun call(arg:J)=ctx.runWhale(arg)
  fun receive(k:String,bytes:ByteArray){
   require(bytes.size<=500000&&BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=8})!=null)
   val tmp=File.createTempFile("img",".tmp",covers)

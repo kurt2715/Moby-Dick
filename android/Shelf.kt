@@ -68,7 +68,7 @@ class Shelf:Activity(){
  override fun onDestroy(){getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback);worker.shutdown();pool.shutdown();cloud.shutdown();super.onDestroy()}
  var nested=false
  override fun onBackPressed(){if(nested||page!="藏书"){if(!nested)page="藏书";home()}else super.onBackPressed()}
- override fun onActivityResult(r:Int,c:Int,d:Intent?){super.onActivityResult(r,c,d);if(c==-1)d?.data?.let{result?.invoke(it)};result=null}
+ override fun onActivityResult(r:Int,c:Int,d:Intent?){super.onActivityResult(r,c,d);if(r==GOOGLE_PICK){onAccount(c,d);return};if(c==-1)d?.data?.let{result?.invoke(it)};result=null}
  override fun onRequestPermissionsResult(r:Int,p:Array<out String>,a:IntArray){if(a.firstOrNull()==0)scanner?.start()else toast("可使用手动输入")}
  val seenCovers=ConcurrentHashMap.newKeySet<String>()
  fun cover(j:J,w:Int):ImageView{
@@ -79,7 +79,7 @@ class Shelf:Activity(){
      val key="$k-$w"
      val b=cache.get(key)?:run{
       val file=store.file(k)
-      if(!file.exists()&&store.meta("endpoint").isNotBlank()&&seenCovers.add(k))bg(true){
+      if(!file.exists()&&googleReady()&&seenCovers.add(k))bg(true){
        runCatching{
         val data=store.call(J().put("op","coverGet").put("key",k)).getString("base64")
         store.receive(k,Base64.decode(data,0))

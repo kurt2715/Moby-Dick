@@ -4,7 +4,7 @@ import android.content.*
 import android.net.*
 import android.widget.*
 import android.util.Base64
-import android.text.InputType
+
 
 fun Shelf.browser(link:String){runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(link)))}.onFailure{toast("没有可用浏览器")}}
 fun publicBook(j:J)=J().apply{for(k in listOf("id","title","author","translator","publisher","isbn","category","tags","description","state"))put(k,j.s(k).take(500))}
@@ -42,7 +42,7 @@ fun Shelf.sync(manual:Boolean=false){
  if(!busy.compareAndSet(false,true)){resync.set(true);return}
  bg(true){
   try{
-   if(store.meta("endpoint").isBlank()){if(manual)toast("未配置同步服务");return@bg}
+   if(!googleReady()){if(manual)toast("未配置同步服务");return@bg}
    store.sync()
    var updates=false
    for(body in store.query("select body from books where body like '%lookup%'")){
@@ -66,20 +66,16 @@ fun Shelf.sync(manual:Boolean=false){
 }
 fun Shelf.settings(panel:LinearLayout){
  val v=box();panel.add(scroll(v))
- val ep=field("Apps Script HTTPS 地址")
- val secret=field("同步凭据").apply{inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD}
  val status=label("读取本地状态…")
  v.add(status)
  v.add(button("立即同步",true){sync(true)})
  v.add(button("回收站"){page="回收站";home()})
  v.add(button("检查 GitHub 更新"){updateCheck()})
- v.add(label("同步配置",18,true));v.add(ep);v.add(secret)
- v.add(button("保存配置"){bg{store.tx{store.set("endpoint",ep.text.toString().trim());store.set("secret",secret.text.toString().trim())};toast("已保存")}})
+ googleSettings(v)
  bg{
-  val addr=store.meta("endpoint");val key=store.meta("secret")
   val n=store.query("select count(*) from books where dirty=1").first()
   val conflicts=store.query("select id from books where conflict is not null")
-  runOnUiThread{ep.setText(addr);secret.setText(key);status.text="待上传 $n 条 · 冲突 ${conflicts.size} 条"
+  runOnUiThread{status.text="待上传 $n 条 · 冲突 ${conflicts.size} 条"
     conflicts.forEach{id->v.add(button("处理冲突 $id"){
      bg{
       val json=store.query("select conflict from books where id=?",id).first()

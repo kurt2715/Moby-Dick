@@ -91,7 +91,7 @@ struct BatchEdit:View{
     Task{
       defer{working=false}
       do{
-        let result=try await m.snapshot.service.request("ai",["task":"enrich","query":"仅对选中书目统一修改，按用户要求返回 suggestion，未指定字段必须为空。"+query,"books":books.prefix(30).map(\.raw)])
+        let result=try await m.snapshot.service.request("ai",["task":"enrich","query":"仅对选中书目统一修改，按用户要求返回 suggestion，未指定字段必须为空。"+query,"books":books.prefix(30).map(\.aiInfo)])
         let fields=result["suggestion"] as? Row ?? [:]
         state=states.first(where:{query.contains($0)}) ?? ""
         category=fields["category"] as? String ?? ""
