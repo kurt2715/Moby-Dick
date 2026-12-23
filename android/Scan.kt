@@ -10,11 +10,29 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 fun isbn(raw:String):String? {
-    val s=Regex("(?<![0-9])(?:97[89][0-9]{10}|[0-9]{9}[0-9X])(?![0-9])").find(raw.uppercase().replace(Regex("[\\s-]"),""))?.value?:return null
+    val s=Regex("(?<![0-9])(?:97[89][0-9]{10}|[0-9]{9}[0-9X])(?![0-9])").find(raw.uppercase().replace(Regex("ISBN[- ]?(13|10)[:： ]+"),"").replace(Regex("[\\s-]"),""))?.value?:return null
     if(s.length==10 && s.withIndex().sumOf{(10-it.index)*(if(it.value=='X')10 else it.value.digitToInt())}%11!=0)return null
     val stem=if(s.length==10)"978"+s.take(9) else s.take(12)
     val result=stem+((10-stem.withIndex().sumOf{it.value.digitToInt()*(1+it.index%2*2)}%10)%10)
     return result.takeIf{s.length==10||s==result}
+}
+
+// Camera display orientation does not rotate the NV21 luminance plane.
+fun decodeFrame(y:ByteArray,w:Int,h:Int,portrait:Boolean):String?{
+    fun decode(data:ByteArray,width:Int,height:Int):String?{
+        val src=PlanarYUVLuminanceSource(data,width,height,0,0,width,height,false)
+        val bitmap=BinaryBitmap(com.google.zxing.common.HybridBinarizer(src))
+        for(format in listOf(BarcodeFormat.EAN_13,BarcodeFormat.QR_CODE)){
+            val hints=mapOf(DecodeHintType.TRY_HARDER to true,DecodeHintType.POSSIBLE_FORMATS to listOf(format))
+            try{isbn(MultiFormatReader().decode(bitmap,hints).text)?.let{return it}}
+            catch(_:ReaderException){}
+        }
+        return null
+    }
+    if(!portrait)decode(y,w,h)?.let{return it}
+    val rotated=ByteArray(w*h)
+    for(row in 0 until h)for(col in 0 until w)rotated[col*h+h-1-row]=y[row*w+col]
+    return decode(rotated,h,w)?:if(portrait)decode(y,w,h) else null
 }
 
 class Scanner(val owner:Activity,val error:(String)->Unit,val found:(String)->Unit):TextureView(owner),TextureView.SurfaceTextureListener{
@@ -27,6 +45,12 @@ class Scanner(val owner:Activity,val error:(String)->Unit,val found:(String)->Un
     override fun onSurfaceTextureUpdated(s:SurfaceTexture){}
     override fun onSurfaceTextureDestroyed(s:SurfaceTexture):Boolean{stop();queue.shutdown();return true}
     fun stop(){cam?.apply{setPreviewCallback(null);stopPreview();release()};cam=null}
+    fun finish(done:()->Unit){
+        cam?.setPreviewCallback(null)
+        if(queue.isShutdown){done();return}
+        // Post after the last result, without invalidating its camera identity.
+        queue.execute{owner.runOnUiThread{stop();done()}}
+    }
     fun flash(){runCatching{cam?.apply{parameters=parameters.apply{flashMode=if(flashMode=="torch")"off" else "torch"}}}.onFailure{error("补光灯不可用")}}
     fun start(){
         if(cam!=null||!isAvailable||queue.isShutdown||owner.checkSelfPermission(android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return
@@ -35,7 +59,8 @@ class Scanner(val owner:Activity,val error:(String)->Unit,val found:(String)->Un
             cam=c
             val info=Camera.CameraInfo()
             Camera.getCameraInfo(0,info)
-            c.setDisplayOrientation((info.orientation-owner.windowManager.defaultDisplay.rotation*90+360)%360)
+            val angle=(info.orientation-owner.windowManager.defaultDisplay.rotation*90+360)%360
+            c.setDisplayOrientation(angle)
             c.parameters=c.parameters.apply{
                 if("continuous-picture" in supportedFocusModes)focusMode="continuous-picture"
                 supportedPreviewSizes.minByOrNull{kotlin.math.abs(it.width-1280)}?.let{setPreviewSize(it.width,it.height)}
@@ -47,12 +72,8 @@ class Scanner(val owner:Activity,val error:(String)->Unit,val found:(String)->Un
                     val y=bytes.copyOf(size.width*size.height)
                     queue.execute{
                         try{
-                            val reader=MultiFormatReader()
-                            val src=PlanarYUVLuminanceSource(y,size.width,size.height,0,0,size.width,size.height,false)
-                            val hints=mapOf(DecodeHintType.TRY_HARDER to true,DecodeHintType.POSSIBLE_FORMATS to listOf(BarcodeFormat.EAN_13,BarcodeFormat.QR_CODE))
-                            val code=reader.decode(BinaryBitmap(com.google.zxing.common.HybridBinarizer(src)),hints).text
-                            isbn(code)?.let{v->owner.runOnUiThread{if(cam===c)found(v)}}
-                        }catch(_:Exception){}finally{busy.set(false)}
+                            decodeFrame(y,size.width,size.height,angle%180!=0)?.let{v->owner.runOnUiThread{if(cam===c)found(v)}}
+                        }catch(_:Exception){owner.runOnUiThread{if(cam===c)error("画面识别失败，请手动输入 ISBN")}}finally{busy.set(false)}
                     }
                 }
             }

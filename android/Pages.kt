@@ -359,15 +359,25 @@ fun Shelf.scan(panel:LinearLayout){
  val hint=label("将 ISBN 条码或二维码置于画面内",14)
  val input=field("手动输入 ISBN")
  var last=""
+ var stored=0
+ var pending=false
+ var finishing=false
+ val seen=mutableSetOf<String>()
  fun stage(raw:String){
   val code=isbn(raw)?:return toast("ISBN 校验失败")
   if(code==last)return
   last=code
-  panel.performHapticFeedback(1)
+  hint.text="已识别 $code · 正在核对"
   bg{
+   try{
    val existing=match(code)
    if(existing!=null){
-    runOnUiThread{hint.text="已跳过 "+existing.s("title")+" · "+existing.unit()+"，点击查看"
+    runOnUiThread{
+     seen.add(code)
+     val status=existing.s("status")
+     if(status=="pending")pending=true
+     val location=when(status){"pending"->"已在待确认";"wish"->"已在想买";else->"已在藏书"}
+     hint.text="$location · "+existing.s("title").ifBlank{code}+"，点击查看"
      hint.setOnClickListener{
        if(existing.s("status")=="library")AlertDialog.Builder(this).setTitle(existing.s("title")).setMessage("当前"+existing.unit()+"。是否增加副本？").setNeutralButton("查看"){_,_->detail(existing)}.setPositiveButton("确认增加"){_,_->accept(listOf(existing))}.setNegativeButton("跳过",null).show()
        else detail(existing)
@@ -375,8 +385,9 @@ fun Shelf.scan(panel:LinearLayout){
     }
    }else{
     store.save(fresh().put("isbn",code).put("lookup",true))
-    runOnUiThread{hint.setOnClickListener(null);hint.text="$code · 已暂存";sync()}
+    runOnUiThread{stored++;seen.add(code);panel.performHapticFeedback(1);hint.setOnClickListener(null);hint.text="$code · 已暂存 $stored 本";sync()}
    }
+   }catch(e:Exception){runOnUiThread{last="";hint.text="暂存失败，请重试 · "+e.message}}
   }
  }
  scanner=Scanner(this,{hint.text=it},{stage(it)})
@@ -392,7 +403,30 @@ fun Shelf.scan(panel:LinearLayout){
   setPadding(0,dp(4),0,dp(14))
   add(button("拍照识别"){captureBook()},0,-2,1.25f)
   add(button("补光"){scanner?.flash()},0,-2,0.85f)
-  add(button("结束扫描",true){scanner?.stop();page="待确认";home()},0,-2,1.25f)
+  add(button("结束扫描",true){
+   val active=scanner
+   if(!finishing && active!=null){
+    finishing=true
+    active.finish{
+     // stage() uses the serial database worker. Wait for its UI acknowledgements.
+     bg{runOnUiThread{
+      if(scanner!==active||isDestroyed)return@runOnUiThread
+      if(stored>0||pending){
+       toast("新增暂存 $stored 本 · 已有 ${seen.size-stored} 本")
+       q="";offset=0;filter="全部";page="待确认";home()
+      }else{
+       finishing=false
+       last=""
+       if(seen.isEmpty()&&!hint.text.startsWith("暂存失败")){
+        hint.text="未识别有效 ISBN，请对准书背 978 或 979 开头的条形码，或手动输入"
+        toast("没有新增记录，请重新扫描")
+       }else if(seen.isNotEmpty())toast("已识别 ${seen.size} 本，均已有记录，未重复暂存")
+       if(hasWindowFocus())active.start()
+      }
+     }}
+    }
+   }
+  },0,-2,1.25f)
  })
  if(checkSelfPermission("android.permission.CAMERA")!=0)requestPermissions(arrayOf("android.permission.CAMERA"),1)
 }
