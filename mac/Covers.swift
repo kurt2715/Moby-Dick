@@ -102,7 +102,7 @@ struct Jacket:View {
             if !status.isEmpty{
                 if width<160 {
                     CompactSeal(state:status).offset(x:4,y:-5)
-                }else{ReadingStamp(state:status).offset(x:7,y:-8)}
+                }else{CompactSeal(state:status,size:74).offset(x:7,y:-8)}
             }
         }
         .task(id:sources){if let cached=Images.shared.cached(sources,size:width>160 ? 650:300){if image !== cached{image=cached};return};image=nil;let loaded=await Images.shared.load(sources,size:width>160 ? 650 : 300);if !Task.isCancelled{image=loaded}}
@@ -116,19 +116,20 @@ extension Images {
 // The web reading stamp, drawn at the current screen scale for both appearances.
 @MainActor private struct CompactSeal:View {
     let state:String
+    var size:CGFloat=54
     @Environment(\.colorScheme) private var scheme
     private static var cache=[String:NSImage]()
     private var artwork:NSImage {
-        let key=state+(scheme == .dark ? "d":"l")
+        let key=state+String(describing:size)+(scheme == .dark ? "d":"l")
         if let existing=Self.cache[key]{return existing}
-        let renderer=ImageRenderer(content:ReadingStamp(state:state,size:54).padding(3).environment(\.colorScheme,scheme))
+        let renderer=ImageRenderer(content:ReadingStamp(state:state,size:size).padding(3).environment(\.colorScheme,scheme))
         renderer.scale=2
         let image=renderer.nsImage ?? NSImage()
         Self.cache[key]=image
         return image
     }
     var body:some View{
-        Image(nsImage:artwork).resizable().scaledToFit().frame(width:60,height:60).accessibilityLabel("阅读状态，"+state)
+        Image(nsImage:artwork).resizable().scaledToFit().frame(width:size+6,height:size+6).accessibilityLabel("阅读状态，"+state)
     }
 }
 private struct ReadingStamp:View {

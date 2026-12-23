@@ -78,7 +78,7 @@ struct Shelf:View{
             Divider()
          }
          if m.page=="settings"{SettingsPanel()}
-         else if let detail=m.current{Details(book:detail).id(detail.id)}
+         else if let detail=m.current{Details(book:detail)}
          else{catalog}
       }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
     }
