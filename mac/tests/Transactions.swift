@@ -65,6 +65,31 @@ actor MockDouban {
         && (json["parameters"] as? [Row])?.first?["op"] as? String == "sync"
         && !content.contains("secret"))
     print("PKCE, loopback, state and scripts.run request checks passed")
+    for origin in ["library","wish","pending"] {
+        var card=Book(origin)
+        card["state"]="暂停"
+        card.toggleTrash()
+        precondition(card["status"]=="trash" && card["former"]==origin)
+        card["previous"]="wish"
+        card.toggleTrash()
+        precondition(card["status"]==origin && card["state"]=="暂停" && card.raw["former"]==nil && card.raw["previous"]==nil)
+        card["status"]="trash"
+        card["previous"]=origin
+        card.toggleTrash()
+        precondition(card["status"]==origin && card.raw["previous"]==nil)
+    }
+    var inventory=Book()
+    var gift=trade()
+    gift["kind"]="赠出"
+    inventory.trades.append(gift)
+    do{try inventory.deleteTrade(at:0);fatalError("negative stock")}catch{}
+    precondition(inventory.count==0 && inventory.trades.count==2)
+    try inventory.deleteTrade(at:1)
+    precondition(inventory.count==1 && inventory.trades.count==1)
+    precondition(["买入","卖出"].allSatisfy{tradeAttribute($0)?.key=="platform"})
+    precondition(["受赠","赠出"].allSatisfy{tradeAttribute($0)?.key=="party"})
+    precondition(["遗失","丢弃"].allSatisfy{tradeAttribute($0)==nil})
+    print("Trash, legacy state, transfer fields and inventory checks passed")
     let store = Store()
     let empty = try await store.reload()
     precondition(empty.all.isEmpty && empty.count == 0 && !empty.service.ready)

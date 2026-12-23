@@ -100,7 +100,9 @@ struct Jacket:View {
         .frame(width:width,height:width*1.44).clipShape(RoundedRectangle(cornerRadius:5))
         .overlay(alignment:.topTrailing){
             if !status.isEmpty{
-                WhaleSeal(state:status).offset(x:13,y:-14)
+                if width<160 {
+                    CompactSeal(state:status).offset(x:5,y:-6)
+                }else{WhaleSeal(state:status).offset(x:13,y:-14)}
             }
         }
         .task(id:sources){if let cached=Images.shared.cached(sources,size:width>160 ? 650:300){if image !== cached{image=cached};return};image=nil;let loaded=await Images.shared.load(sources,size:width>160 ? 650 : 300);if !Task.isCancelled{image=loaded}}
@@ -112,14 +114,28 @@ extension Images {
 }
 
 // Vector artwork preserves a crisp outline over book jackets at every backing scale.
+@MainActor private struct CompactSeal:View{
+    let state:String
+    private static var cache=[String:NSImage]()
+    private var artwork:NSImage{
+        if let existing=Self.cache[state]{return existing}
+        let renderer=ImageRenderer(content:WhaleSeal(state:state).padding(8))
+        renderer.scale=2
+        let image=renderer.nsImage ?? NSImage()
+        Self.cache[state]=image
+        return image
+    }
+    var body:some View{
+        Image(nsImage:artwork).resizable().scaledToFit().frame(width:70,height:70)
+            .accessibilityLabel("阅读状态，"+state)
+    }
+}
 private struct WhaleSeal:View{
     let state:String
     var ink:Color{
         switch state{
         case "在读":return Color(red:0,green:0.40,blue:0.43)
         case "已读":return Color(red:0.66,green:0.23,blue:0.14)
-        case "暂停":return Color(red:0.58,green:0.33,blue:0.06)
-        case "弃读":return Color(red:0.45,green:0.28,blue:0.49)
         default:return Color(red:0.18,green:0.33,blue:0.46)
         }
     }
@@ -127,8 +143,6 @@ private struct WhaleSeal:View{
         switch state{
         case "在读":return "book.fill"
         case "已读":return "star.fill"
-        case "暂停":return "pause.fill"
-        case "弃读":return "xmark"
         default:return "zzz"
         }
     }
@@ -159,7 +173,7 @@ private struct WhaleSeal:View{
                     var face=Path()
                     face.move(to:CGPoint(x:7,y:35))
                     face.addQuadCurve(to:CGPoint(x:16,y:35),control:CGPoint(x:11,y:39))
-                    if state=="在读" || state=="弃读"{
+                    if state=="在读"{
                         ctx.fill(Path(ellipseIn:CGRect(x:18,y:28,width:5,height:5)),with:.color(navy))
                         ctx.fill(Path(ellipseIn:CGRect(x:20,y:29,width:1.7,height:1.7)),with:.color(.white))
                     }else{

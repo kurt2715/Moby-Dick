@@ -14,8 +14,8 @@ class ReadingSeal(context:Context,val state:String):View(context){
   quadTo(70f,25f,62f,28f);cubicTo(61f,42f,44f,49f,28f,48f)
   quadTo(6f,48f,6f,33f);close()
  }
- private val mark=when(state){"已读"->"★";"在读"->"♢";"暂停"->"Ⅱ";"弃读"->"×";else->"zZ"}
- private val tint=Color.parseColor(when(state){"已读"->"#AB422B";"在读"->"#006F77";"暂停"->"#915719";"弃读"->"#755275";else->"#46637D"})
+ private val mark=when(state){"已读"->"★";"在读"->"♢";else->"zZ"}
+ private val tint=Color.parseColor(when(state){"已读"->"#AB422B";"在读"->"#006F77";else->"#46637D"})
  init{contentDescription="阅读状态 $state"}
  override fun onDraw(c:Canvas){
   c.save();c.scale(width/72f,height/68f)

@@ -3,7 +3,7 @@ import Network
 
 let pages=["library":"藏书","wish":"想买","pending":"待确认","trash":"回收站","settings":"设置"]
 let symbols=["library":"books.vertical","wish":"heart","pending":"tray","trash":"trash","settings":"gearshape"]
-let states=["未读","在读","已读","暂停","弃读"]
+let states=["未读","在读","已读"]
 let directions=["买入","受赠","卖出","赠出","遗失","丢弃"]
 let columns=[("author","作者"),("country","国家"),("translator","译者"),("publisher","出版社"),("published","出版日期"),("isbn","ISBN")]
 let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签"),("included","附带书")]
@@ -106,6 +106,16 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
     }catch{self.error=error.localizedDescription}
  }
  func updateProgress(_ text:String){info=text}
+ func manualSync(){
+    guard loaded,!busy else{return}
+    guard snapshot.service.ready else{info="请在设置中登录 Google 后同步";return}
+    online()
+ }
+ func openOrSelect(_ b:Book){
+    if selecting && page=="library"{
+        if selected.contains(b.id){selected.remove(b.id)}else{selected.insert(b.id)}
+    }else{detail=b.id}
+ }
  func online(){
     guard loaded,snapshot.service.ready else{return}
     if busy{again=true;return}
@@ -160,8 +170,7 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
  }
  func remove(_ book:Book){
     var b=book
-    if b["status"]=="trash"{b["status"]=b["former"].isEmpty ? "library":b["former"]}
-    else{b["former"]=b["status"];b["status"]="trash"}
+    b.toggleTrash()
     commit([b]){self.detail=nil}
  }
  func ask(_ force:Bool=false){

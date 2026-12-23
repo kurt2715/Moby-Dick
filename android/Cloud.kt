@@ -58,7 +58,7 @@ fun Shelf.sync(manual:Boolean=false){
  if(!busy.compareAndSet(false,true)){resync.set(true);if(manual)toast("同步进行中");return}
  bg(true){
   try{
-   if(!googleReady()){if(manual)toast("未配置同步服务");return@bg}
+   if(!googleReady()){if(manual)toast("请先在设置中登录 Google");return@bg}
    syncStatus("正在连接 Google…")
    var previous=store.meta("cursor").toLongOrNull()?:0
    store.sync{cursor->
@@ -157,7 +157,7 @@ fun Shelf.batch(books:List<J>){
  content.add(label("批量编辑 · 当前页",18,true))
  val category=field("替换分类（留空保留）")
  val tags=field("追加标签（逗号分隔）")
- val states=listOf("不修改阅读状态","未读","在读","已读","暂停","弃读")
+ val states=listOf("不修改阅读状态","未读","在读","已读")
  val spinner=Spinner(this).apply{adapter=ArrayAdapter(this@batch,android.R.layout.simple_spinner_dropdown_item,states)}
  content.add(category);content.add(tags);content.add(spinner)
  val checkboxes=books.map{b->CheckBox(this).apply{text=b.s("title")+"  "+b.s("isbn")}}

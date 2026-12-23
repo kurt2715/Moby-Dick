@@ -8,7 +8,7 @@ struct Shelf:View{
  @AppStorage("grid") var grid=true
  @State private var limit=240
  @State private var code=""
- @State private var change=""
+ @State private var pullArmed=false
  @FocusState private var focused:Bool
  var body:some View{
     NavigationSplitView{
@@ -102,23 +102,29 @@ struct Shelf:View{
           if m.page=="library"{Text("现存 \(m.amount) 册").foregroundStyle(.secondary)}
           Spacer()
           if m.page=="library"{
-             Button(m.selecting ? "结束选择":"选择"){m.selected=[];m.selecting.toggle()}
+             Button{m.manualSync()}label:{Image(systemName:"arrow.clockwise").symbolEffect(.rotate,isActive:m.busy)}
+               .help("同步藏书，也可在列表顶部下拉").keyboardShortcut("r").disabled(m.busy)
+             Button{m.selected=[];m.selecting.toggle()}label:{Text(m.selecting ? "取消选择":"选择").frame(width:58)}
           }
           Button(m.newest ? "入库时间 ↓":"入库时间 ↑"){m.newest.toggle()}
           Picker("",selection:$grid){Image(systemName:"square.grid.2x2").tag(true);Image(systemName:"list.bullet").tag(false)}.pickerStyle(.segmented).frame(width:85)
        }
        if m.page=="library"{
-          Picker("",selection:$m.filter){ForEach(["全部","现存","曾经拥有","多册"]+states,id:\.self){Text($0)}}.pickerStyle(.segmented).labelsHidden()
+          Group{
+            if m.selecting {
+                HStack{
+                    Button("全选当前结果"){m.selected=Set(m.shown.map(\.id))}
+                    Button("清除选择"){m.selected=[]}
+                    Text("已选 \(m.selected.count) 本").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("批量编辑"){m.batch=true}.disabled(m.selected.isEmpty)
+                }
+            }else{
+                Picker("",selection:$m.filter){ForEach(["全部","现存","曾经拥有","多册"]+states,id:\.self){Text($0)}}.pickerStyle(.segmented).labelsHidden()
+            }
+          }.frame(height:28)
        }
        if !m.aiText.isEmpty{Text(m.aiText).textSelection(.enabled).lineLimit(8).padding().background(.teal.opacity(0.08),in:RoundedRectangle(cornerRadius:10))}
-       if m.page=="library" && m.selecting{
-          HStack{
-            Button("选择当前结果"){m.selected=Set(m.shown.map(\.id))}
-            Button("取消选择"){m.selected=[]}
-            Spacer()
-            Button("批量编辑"){m.batch=true}.disabled(m.selected.isEmpty)
-          }
-       }
        if m.page=="pending"{
           HStack{
             Button("选择已补全"){m.selected=Set(m.shown.filter{!$0["title"].isEmpty}.map(\.id))}
@@ -127,11 +133,9 @@ struct Shelf:View{
             Button("确认所选入库"){m.confirm()}.disabled(m.selected.isEmpty).buttonStyle(.borderedProminent)
           }
        }
-       if m.shown.isEmpty{ContentUnavailableView(m.loaded ? "没有匹配的图书":"正在读取本地书库",systemImage:"books.vertical").frame(maxWidth:.infinity,maxHeight:.infinity)}
-       else{
         ScrollView{
-         LazyVGrid(columns:grid && !m.selecting && m.page != "pending" ? [GridItem(.adaptive(minimum:158),spacing:12)] : [GridItem(.flexible())],spacing:18){
-             if grid && !m.selecting && m.page != "pending" {
+         LazyVGrid(columns:grid && m.page != "pending" ? [GridItem(.adaptive(minimum:158),spacing:12)] : [GridItem(.flexible())],spacing:18){
+             if grid && m.page != "pending" {
                 ForEach(Array(m.shown.prefix(limit).enumerated()),id:\.element.id){index,b in
                     tile(b).onAppear{
                         if index%5==0{
@@ -147,19 +151,35 @@ struct Shelf:View{
                 Color.clear.frame(height:1).onAppear{limit+=120}
              }
          }.padding(.vertical,8)
-        }.id(m.page+String(grid))
+        }
+        .scrollBounceBehavior(.always,axes:.vertical)
+        .onScrollGeometryChange(for:Bool.self){geometry in
+            geometry.contentOffset.y+geometry.contentInsets.top < -48
+        } action:{_,pulled in
+            if pulled && m.page=="library" && m.edit==nil && !pullArmed{
+                pullArmed=true
+                m.manualSync()
+            }
+        }
+        .onScrollPhaseChange{_,phase in if phase == .idle{pullArmed=false}}
+        .overlay{
+            if m.shown.isEmpty{ContentUnavailableView(m.loaded ? "没有匹配的图书":"正在读取本地书库",systemImage:"books.vertical").allowsHitTesting(false)}
+        }
+        .id(m.page+String(grid))
         .onChange(of:m.query){_,_ in limit=240}
-        .onChange(of:m.page){_,_ in limit=240}
-       }
+        .onChange(of:m.page){_,_ in limit=240;pullArmed=false}
     }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).padding(22)
     #if UI_ACCEPTANCE
     .background(UIMarker(value:"list/\(m.page)/\(m.shown.count)/\(m.shown.first?.id ?? "-")"))
     #endif
  }
  func tile(_ b:Book)->some View{
-    Button{m.detail=b.id}label:{
+    Button{m.openOrSelect(b)}label:{
         VStack(alignment:.leading,spacing:5){
-            Jacket(title:b.title,sources:b.sources,width:136).padding(.bottom,5)
+            Jacket(title:b.title,sources:b.sources,width:136,status:readingStamp(b))
+                .overlay(alignment:.topLeading){
+                    if m.selecting{checkmark(b).padding(4)}
+                }.padding(.bottom,5)
             Text(b.title).font(.headline)
             Text(b["author"]).foregroundStyle(.secondary)
             if m.page=="wish"{credits(b)}
@@ -171,24 +191,47 @@ struct Shelf:View{
  func credits(_ b:Book)->some View{
     VStack(alignment:.leading){Text("译者  "+(b["translator"].isEmpty ? "待核对":b["translator"]));Text("出版社  "+(b["publisher"].isEmpty ? "待核对":b["publisher"]))}.font(.caption)
  }
+ func readingStamp(_ b:Book)->String{
+    guard (m.page=="library" || (m.page=="trash" && b.previousSection=="library")),states.contains(b["state"]) else{return ""}
+    return b["state"]
+ }
+ func checkmark(_ b:Book)->some View{
+    Image(systemName:m.selected.contains(b.id) ? "checkmark.circle.fill":"circle")
+        .font(.title2).foregroundStyle(.teal).background(.white,in:Circle())
+        .accessibilityLabel(m.selected.contains(b.id) ? "已选择":"未选择")
+ }
  func line(_ b:Book)->some View{
-    HStack{
-        if m.page=="pending" || m.selecting{Toggle("",isOn:Binding(get:{m.selected.contains(b.id)},set:{yes in if yes{m.selected.insert(b.id)}else{m.selected.remove(b.id)}})).labelsHidden()}
-        Button{m.detail=b.id}label:{
-            HStack(spacing:16){
-                Jacket(title:b.title,sources:b.sources,width:49)
-                VStack(alignment:.leading){Text(b.title).font(.headline);Text(b["isbn"]).foregroundStyle(.secondary)}.frame(maxWidth:.infinity,alignment:.leading)
-                Text(b["author"]).frame(width:125)
-                if m.page=="wish" || m.page=="pending"{credits(b).frame(width:162,alignment:.leading)}
-                else{Text(b["state"]);Text(b.stock).foregroundStyle(.teal).frame(width:118)}
-            }.lineLimit(2).contentShape(Rectangle())
+    HStack(spacing:12){
+        if m.page=="pending"{
+            Toggle("选择",isOn:Binding(get:{m.selected.contains(b.id)},set:{yes in if yes{m.selected.insert(b.id)}else{m.selected.remove(b.id)}})).labelsHidden()
+        }
+        Button{m.openOrSelect(b)}label:{
+            HStack(spacing:14){
+                Jacket(title:b.title,sources:b.sources,width:46)
+                    .overlay{if m.selecting{checkmark(b)}}
+                VStack(alignment:.leading,spacing:5){
+                    Text(b.title).font(.headline).lineLimit(2)
+                    Text(b["isbn"]).font(.caption).foregroundStyle(.secondary)
+                }.frame(minWidth:130,maxWidth:.infinity,alignment:.leading)
+                VStack(alignment:.leading,spacing:5){
+                    Text(b["author"].isEmpty ? "待核对":b["author"])
+                    if !b["translator"].isEmpty || m.page=="pending" || m.page=="wish"{
+                        Text("译者  "+(b["translator"].isEmpty ? "待核对":b["translator"])).font(.caption).foregroundStyle(.secondary)
+                    }
+                }.frame(minWidth:90,maxWidth:155,alignment:.leading)
+                Text(b["publisher"].isEmpty ? "出版社待核对":b["publisher"])
+                    .frame(minWidth:95,maxWidth:178,alignment:.leading)
+                if m.page=="library" || m.page=="trash"{
+                    Text(b.stock).foregroundStyle(.teal).frame(width:110,alignment:.trailing)
+                }
+            }.lineLimit(2).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
         }.buttonStyle(.plain)
         if m.page=="pending"{
-           Button("编辑"){m.edit=b}
-           Button("移除"){m.remove(b)}
+           VStack{Button("编辑"){m.edit=b};Button("移除"){m.remove(b)}}
         }
     }.frame(maxWidth:.infinity).padding(.horizontal,6)
  }
+
 }
 struct Details:View{
  @Environment(Model.self) var m
@@ -207,7 +250,7 @@ struct Details:View{
         ScrollView{
           VStack(alignment:.leading,spacing:18){
         HStack(alignment:.top,spacing:30){
-            Jacket(title:book.title,sources:book.sources,width:185,status:m.page=="library" ? book["state"]:"")
+            Jacket(title:book.title,sources:book.sources,width:185,status:m.page=="library" && states.contains(book["state"]) ? book["state"]:"")
             VStack(alignment:.leading,spacing:10){
                 if m.page=="library"{Text(book.stock).font(.title2.bold()).foregroundStyle(.teal).padding(10).frame(maxWidth:.infinity,alignment:.leading).background(.teal.opacity(0.09),in:RoundedRectangle(cornerRadius:10))}
                 ForEach(columns,id:\.0){k,label in field(label,book[k])}
@@ -225,7 +268,7 @@ struct Details:View{
                 Text("\(book.trades.count) 笔").foregroundStyle(.secondary)
             }
             VStack(spacing:0){
-                tradeRow("日期","类型","数量","平台","交易对方",header:true)
+                tradeRow("日期","类型","数量","","",header:true)
                 ForEach(book.trades.indices.reversed(),id:\.self){i in
                     Divider()
                     let t=book.trades[i]
@@ -248,8 +291,12 @@ struct Details:View{
         Text(date.isEmpty ? "—":date).monospacedDigit().frame(width:100,alignment:.leading)
         Text(kind).fontWeight(.semibold).foregroundStyle(tint).frame(width:56,alignment:.leading)
         Text(amount).monospacedDigit().frame(width:112,alignment:.leading)
-        Text(platform.isEmpty ? "—":platform).frame(maxWidth:.infinity,alignment:.leading)
-        Text(party.isEmpty ? "—":party).frame(maxWidth:.infinity,alignment:.leading)
+        if header{Text("补充信息").frame(maxWidth:.infinity,alignment:.leading)}
+        else if let attr=tradeAttribute(kind){
+            let value=attr.key=="platform" ? platform:party
+            Text(attr.label).foregroundStyle(.secondary)
+            Text(value.isEmpty ? "—":value).frame(maxWidth:.infinity,alignment:.leading)
+        }else{Spacer()}
     }.font(header ? .caption.bold():.body).foregroundStyle(header ? Color.secondary:Color.primary)
      .padding(.horizontal,16).padding(.vertical,header ? 10:14)
  }

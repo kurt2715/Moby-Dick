@@ -10,11 +10,12 @@ struct Editor:View{
  @State var message=""
  @State var suggestions=[String:String]()
  @State var beforeLookup:Book?
+ @State private var deleting:Int?
  func field(_ key:String)->Binding<String>{
     Binding(get:{b[key]},set:{b[key]=$0})
  }
  func tradeField(_ i:Int,_ k:String)->Binding<String>{
-    Binding(get:{b.trades[i][k] as? String ?? ""},set:{b.trades[i][k]=$0})
+    Binding(get:{b.trades.indices.contains(i) ? b.trades[i][k] as? String ?? "":""},set:{if b.trades.indices.contains(i){b.trades[i][k]=$0}})
  }
  var body:some View{
     VStack(alignment:.leading){
@@ -65,7 +66,12 @@ struct Editor:View{
                     b.raw["volumes"]=n
                 }),in:1...9999)
                 Spacer()
-                if b["status"] != "wish"{Picker("阅读状态",selection:field("state")){ForEach(states,id:\.self){Text($0)}}.frame(width:185)}
+                if b["status"] != "wish"{
+                    Picker("阅读状态",selection:field("state")){
+                        if !states.contains(b["state"]){Text("保留历史状态").tag(b["state"])}
+                        ForEach(states,id:\.self){Text($0)}
+                    }.frame(width:205)
+                }
             }
             if b["status"]=="library"{transactions}
             HStack(alignment:.top){
@@ -74,6 +80,18 @@ struct Editor:View{
             }
         }.textFieldStyle(.roundedBorder).padding(.horizontal,4).padding(.vertical,8)}.disabled(working)
     }.padding(20).frame(width:710).frame(maxHeight:710)
+    .alert("删除这条流转记录？",isPresented:Binding(get:{deleting != nil},set:{if !$0{deleting=nil}}),presenting:deleting){index in
+        Button("取消",role:.cancel){}
+        Button("删除",role:.destructive){
+            do{try b.deleteTrade(at:index);message="流转记录已从草稿中删除，保存后生效。"}
+            catch{message=error.localizedDescription}
+        }
+    }message:{index in
+        if b.trades.indices.contains(index){
+            let row=b.trades[index]
+            Text((row["date"] as? String ?? "")+" · "+(row["kind"] as? String ?? "")+" "+String(row["count"] as? Int ?? 1)+" 册")
+        }
+    }
     #if UI_ACCEPTANCE
     .onAppear{Acceptance.shared.saveDraft = {save()}}
     #endif
@@ -102,17 +120,20 @@ struct Editor:View{
                 Text("日期").frame(width:114,alignment:.leading)
                 Text("类型").frame(width:95,alignment:.leading)
                 Text("册数").frame(width:60,alignment:.trailing)
-                Text("平台").frame(maxWidth:.infinity,alignment:.leading)
-                Text("交易对方").frame(maxWidth:.infinity,alignment:.leading)
+                Text("补充信息").frame(maxWidth:.infinity,alignment:.leading)
+                Color.clear.frame(width:30,height:1)
             }.font(.caption.bold()).foregroundStyle(.secondary)
             ForEach(b.trades.indices,id:\.self){i in
                 Divider()
                 HStack(spacing:10){
                     TextField("年-月-日",text:tradeField(i,"date")).monospacedDigit().frame(width:114)
                     Picker("类型",selection:tradeField(i,"kind")){ForEach(directions,id:\.self){Text($0)}}.labelsHidden().frame(width:95)
-                    TextField("册数",value:Binding(get:{b.trades[i]["count"] as? Int ?? 1},set:{b.trades[i]["count"]=$0}),format:.number).multilineTextAlignment(.trailing).frame(width:60)
-                    TextField("选填",text:tradeField(i,"platform")).accessibilityLabel("平台").frame(maxWidth:.infinity)
-                    TextField("选填",text:tradeField(i,"party")).accessibilityLabel("交易对方").frame(maxWidth:.infinity)
+                    TextField("册数",value:Binding(get:{b.trades.indices.contains(i) ? b.trades[i]["count"] as? Int ?? 1:1},set:{if b.trades.indices.contains(i){b.trades[i]["count"]=$0}}),format:.number).multilineTextAlignment(.trailing).frame(width:60)
+                    if let attr=tradeAttribute(b.trades[i]["kind"] as? String ?? ""){
+                        Text(attr.label).foregroundStyle(.secondary)
+                        TextField("选填",text:tradeField(i,attr.key)).accessibilityLabel(attr.label).frame(maxWidth:.infinity).id(attr.key)
+                    }else{Spacer()}
+                    Button(role:.destructive){deleting=i}label:{Image(systemName:"trash")}.frame(width:30).help("删除此条记录").accessibilityLabel("删除流转记录")
                 }
             }
         }.padding(14).background(.quaternary.opacity(0.35),in:RoundedRectangle(cornerRadius:10))
@@ -170,7 +191,8 @@ struct Editor:View{
     for (i,t) in b.trades.enumerated(){
         let n=t["count"] as? Int ?? 0
         let previous=(old?.trades ?? [])
-        if n<=0 || (n%b.volumes != 0 && !(i<previous.count && previous[i]["count"] as? Int==n && old?.volumes==b.volumes)){message="请按整套册数填写";return}
+        let prior=(t["id"] as? String).flatMap{key in previous.first{$0["id"] as? String==key}} ?? (i<previous.count ? previous[i]:nil)
+        if n<=0 || (n%b.volumes != 0 && !(prior?["count"] as? Int==n && old?.volumes==b.volumes)){message="请按整套册数填写";return}
     }
     if b.entered==0 && old==nil || (old?.count ?? 0)<b.count {b.raw["entered"]=nowMS()}
     guard !saving.active else{return}

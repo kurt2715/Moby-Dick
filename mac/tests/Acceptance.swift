@@ -159,6 +159,18 @@
       sample("launch")
       if args["WHALE_PREVIEW"]=="1" {
         let item=model.snapshot.all[0]
+        UserDefaults.standard.set(true,forKey:"grid")
+        await preview("wall")
+        model.selecting=true
+        model.openOrSelect(item)
+        check(model.selected==[item.id] && model.detail==nil,"封面选择")
+        await preview("selection")
+        model.openOrSelect(item)
+        check(model.selected.isEmpty,"取消封面选择")
+        model.selecting=false
+        UserDefaults.standard.set(false,forKey:"grid")
+        await preview("list")
+        UserDefaults.standard.set(true,forKey:"grid")
         model.page="wish"
         await presented("list/wish/0/-")
         await preview("empty")

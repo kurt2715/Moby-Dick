@@ -39,7 +39,7 @@ class Shelf:Activity(){
  val card get()=Color.parseColor(if(dark)"#233947" else "#ecf3f5")
  fun dp(n:Int)=(resources.displayMetrics.density*n).toInt()
  fun round(c:Int)=GradientDrawable().apply{setColor(c);cornerRadius=dp(10).toFloat()}
- fun box(row:Boolean=false)=LinearLayout(this).apply{orientation=if(row)0 else 1;if(row)gravity=Gravity.CENTER_VERTICAL}
+ fun box(row:Boolean=false)=LinearLayout(this).apply{orientation=if(row)0 else 1;if(row){isBaselineAligned=false;gravity=Gravity.CENTER_VERTICAL}}
  fun LinearLayout.add(v:View,w:Int=-1,h:Int=-2,weight:Float=0f){addView(v,LinearLayout.LayoutParams(if(w>0)dp(w)else w,if(h>0)dp(h)else h,weight))}
  fun label(s:String,z:Int=15,b:Boolean=false)=TextView(this).apply{text=s;textSize=z.toFloat();setTextColor(ink);if(b)setTypeface(null,1);setPadding(dp(5),dp(5),dp(5),dp(5))}
  fun button(s:String,active:Boolean=false,f:()->Unit)=label(s,14,true).apply{gravity=17;setPadding(dp(9),dp(11),dp(9),dp(11));setTextColor(if(active)Color.WHITE else accent);if(active)background=round(Color.rgb(19,92,117));setOnClickListener{f()}}
@@ -110,18 +110,22 @@ class Shelf:Activity(){
    add(label(if(page=="藏书")"白鲸" else page,22,true),0,-2,1f)
    add(button("＋ 新增",true){edit(fresh(if(page=="想买")"wish" else "library"),true)},-2)
   },-1,57)
-  if(page=="扫码"){scan(panel);return}
+  if(page=="扫码"){panel.setPadding(0,dp(8),0,0);scan(panel);return}
   if(page=="设置"){settings(panel);return}
   val input=field("搜索书名、作者、ISBN 或提问",q)
   input.imeOptions=3
   panel.add(input)
   val bar=box(true);val info=label("",13);bar.add(info,0,-2,1f)
-  val grid=GridView(this);grid.verticalSpacing=dp(10);grid.horizontalSpacing=dp(9)
+  val grid=GridView(this).apply{isVerticalScrollBarEnabled=false};grid.verticalSpacing=dp(10);grid.horizontalSpacing=dp(9)
   val nav=box(true)
+  val modeButton=button(if(list)"封面" else "列表"){}
+  modeButton.isSingleLine=true
+  val canSwitch=page!="待确认"
   var current=emptyList<J>()
   fun load(ai:Boolean=false){
    val term=q.trim().lowercase()
    val id=++gen
+   val horizontal=list||!canSwitch
    val target=page;val selected=filter;val skip=offset
    val order=if(asc)"asc" else "desc"
    bg{
@@ -149,22 +153,45 @@ class Shelf:Activity(){
      if(id!=gen||isDestroyed)return@runOnUiThread
      current=rows
      info.text="$total 条 · 第 ${skip/60+1} 页"
-     grid.numColumns=if(list||target=="待确认")1 else if(target=="想买")2 else 3
+     grid.numColumns=if(horizontal)1 else if(target=="想买"||resources.configuration.screenWidthDp<355)2 else 3
+     modeButton.text=if(horizontal)"封面" else "列表"
      grid.adapter=object:BaseAdapter(){
       override fun getCount()=rows.size
       override fun getItem(i:Int)=rows[i]
       override fun getItemId(i:Int)=i.toLong()
       override fun getView(i:Int,v:View?,p:ViewGroup):View{
-       val j=rows[i];val horizontal=grid.numColumns==1
+       val j=rows[i]
+       val title=j.s("title").ifBlank{"待补全"}
+       val publisher=j.s("publisher").ifBlank{"出版社待补全"}
+       val author=j.s("author").ifBlank{"作者待补全"}
+       val state=j.s("state")
+       fun line(text:String,size:Int,bold:Boolean=false,n:Int=1)=label(text,size,bold).apply{
+        setLines(n);ellipsize=TextUtils.TruncateAt.END
+        setPadding(dp(5),dp(2),dp(5),dp(2))
+       }
        return box(horizontal).apply{
-        add(cover(j,if(horizontal)65 else 100),if(horizontal)65 else -1,if(horizontal)98 else 145)
+        setPadding(dp(3),dp(5),dp(3),dp(5))
+        if(horizontal){
+         background=round(card)
+         add(cover(j,68),68,100)
+        }else{
+         val jacket=FrameLayout(this@Shelf)
+         jacket.addView(cover(j,100),FrameLayout.LayoutParams(-1,-1))
+         if(target=="藏书"&&state in listOf("未读","在读","已读")){
+          jacket.addView(ReadingSeal(this@Shelf,state),FrameLayout.LayoutParams(dp(48),dp(46),Gravity.END or Gravity.TOP))
+         }
+         add(jacket,-1,145)
+        }
         add(box().apply{
-         add(label(j.s("title").ifBlank{"待补全"},14,true).apply{maxLines=2;ellipsize=TextUtils.TruncateAt.END})
-         add(label(j.s("author").ifBlank{"作者待补全"},12).apply{maxLines=1})
-         if(target in listOf("想买","待确认"))add(label("译者："+j.s("translator").ifBlank{"待补全"}+"\n出版社："+j.s("publisher").ifBlank{"待补全"},12))
-         add(label(j.s("isbn"),11))
-         if(target=="藏书")add(label((if(horizontal)j.s("state")+" · " else "")+"现存 "+j.unit(),12).apply{setTextColor(accent)})
-         if(target=="待确认")add(label(if(j.optBoolean("lookup"))"待联网补全" else "点击核对并入库",12))
+         add(line(title,if(horizontal)16 else 14,true,if(horizontal)1 else 2))
+         add(line(author,13))
+         if(horizontal||target=="想买"||target=="待确认"){
+          if(target=="想买"||target=="待确认")add(line("译者  "+j.s("translator").ifBlank{"待补全"},12))
+          add(line(publisher,13))
+         }
+         add(line(j.s("isbn"),11))
+         if(target=="藏书")add(line("现存 "+j.unit(),12,true).apply{setTextColor(accent)})
+         if(target=="待确认")add(line(if(j.optBoolean("lookup"))"待联网补全" else "点击核对并入库",12))
         },if(horizontal)0 else -1,-2,if(horizontal)1f else 0f)
        }
       }
@@ -180,11 +207,26 @@ class Shelf:Activity(){
   if(page=="藏书")bar.add(button("批量"){batch(current)},-2)
   bar.add(button("✦ AI"){ask(q,current,gen)},-2)
   bar.add(button(if(asc)"入库 ↑" else "入库 ↓"){asc=!asc;offset=0;load()},-2)
-  if(page!="待确认")bar.add(button(if(list)"封面" else "列表"){list=!list;load()},-2)
+  if(canSwitch){
+   modeButton.setOnClickListener{list=!list;modeButton.text=if(list)"封面" else "列表";load()}
+   bar.add(modeButton,-2)
+  }
   panel.add(bar)
-  if(page=="藏书")panel.add(HorizontalScrollView(this).apply{addView(box(true).apply{for(t in listOf("全部","现存","曾经拥有","多册","未读","在读","已读"))add(button(t,t==filter){filter=t;offset=0;home()},-2)})})
+  if(page=="藏书"){
+   panel.add(HorizontalScrollView(this).apply{
+    isHorizontalScrollBarEnabled=false
+    setPadding(0,dp(4),0,dp(10))
+    addView(box(true).apply{
+     for(t in listOf("全部","现存","曾经拥有","多册","未读","在读","已读")){
+      add(button(t,t==filter){filter=t;offset=0;home()}.apply{isSingleLine=true},-2)
+     }
+    },FrameLayout.LayoutParams(-2,-2))
+   })
+  }
+  grid.clipToPadding=true
+  grid.setPadding(0,dp(4),0,dp(8))
   grid.setOnItemClickListener{_,_,i,_->current.getOrNull(i)?.let{detail(it)}}
-  panel.add(grid,-1,0,1f);panel.add(nav)
+  panel.add(if(page=="藏书")PullShelf(this,grid)else grid,-1,0,1f);panel.add(nav)
   input.addTextChangedListener(object:TextWatcher{
    override fun afterTextChanged(s:Editable?){q=s.toString();offset=0;load()}
    override fun beforeTextChanged(s:CharSequence?,a:Int,b:Int,c:Int){}

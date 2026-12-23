@@ -29,7 +29,7 @@ class Scanner(val owner:Activity,val error:(String)->Unit,val found:(String)->Un
     fun stop(){cam?.apply{setPreviewCallback(null);stopPreview();release()};cam=null}
     fun flash(){runCatching{cam?.apply{parameters=parameters.apply{flashMode=if(flashMode=="torch")"off" else "torch"}}}.onFailure{error("补光灯不可用")}}
     fun start(){
-        if(cam!=null||!isAvailable||queue.isShutdown)return
+        if(cam!=null||!isAvailable||queue.isShutdown||owner.checkSelfPermission(android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return
         try{
             val c=Camera.open()
             cam=c

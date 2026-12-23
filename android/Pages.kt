@@ -10,20 +10,28 @@ import java.time.LocalDate
 import java.io.ByteArrayOutputStream
 
 val names=mapOf("title" to "书名","author" to "作者","country" to "国家","translator" to "译者","publisher" to "出版社","published" to "出版日期","isbn" to "ISBN","volumes" to "每套册数","included" to "附带书","category" to "分类","tags" to "标签","description" to "说明","douban" to "豆瓣链接","url" to "图片 URL")
+private fun tradeField(kind:String)=when(kind){
+ "买入","卖出"->"platform"
+ "受赠","赠出","送人"->"party"
+ else->null
+}
+
 fun Shelf.detail(j:J){
  nested=true
  val panel=startPage()
  val status=j.s("status")
  panel.add(box(true).apply{
+  isBaselineAligned=false
+  setPadding(0,dp(6),0,dp(12))
   add(button("‹ 返回"){home()},-2)
   add(label(j.s("title").ifBlank{"书名待补全"},18,true).apply{maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END},0,-2,1f)
-  add(button("编辑",true){edit(j)},-2)
+  add(button("编辑",true){edit(j)}.apply{minimumWidth=dp(68);minimumHeight=dp(46)},-2)
  })
  panel.add(scroll(box().apply{
   add(box(true).apply{
    add(FrameLayout(this@detail).apply{
     addView(cover(j,140),-1,-1)
-    if(status=="library")addView(ReadingSeal(this@detail,j.s("state").ifBlank{"未读"}),FrameLayout.LayoutParams(dp(72),dp(68),Gravity.TOP or Gravity.END))
+    if(status=="library"&&j.s("state") in listOf("未读","在读","已读"))addView(ReadingSeal(this@detail,j.s("state")),FrameLayout.LayoutParams(dp(72),dp(68),Gravity.TOP or Gravity.END))
    },124,188)
    add(box().apply{
     if(status=="library")add(label("现存 "+j.unit(),17,true).apply{setTextColor(accent);background=round(card)})
@@ -47,14 +55,19 @@ fun Shelf.detail(j:J){
    record("日期","类型","数量","平台 / 对方",true)
    j.trades().rows().asReversed().forEach{r->
     record(r.s("date").ifBlank{"—"},r.s("kind"),j.unit(r.optInt("count")),
-     listOf(r.s("platform"),r.s("party")).filter{it.isNotBlank()}.joinToString(" · ").ifBlank{"—"})
+     tradeField(r.s("kind"))?.let{r.s(it)}.orEmpty())
    }
    if(j.trades().length()==0)add(label("暂无流转记录",14))
 
   }
   if(status in listOf("wish","pending"))add(button("确认入库",true){warn("确认买入","新增 "+j.unit(j.optInt("volumes",1))){accept(listOf(j))}})
   if(status=="pending")add(button("移除暂存"){remove(j)})
-  if(status=="trash")add(button("恢复"){val copy=J(j.toString()).put("status",j.s("previous").ifBlank{"library"});write(j,copy)})
+  if(status=="trash")add(button("恢复"){
+   val original=listOf(j.s("former"),j.s("previous")).firstOrNull{it in listOf("library","wish","pending")}?:"library"
+   val copy=J(j.toString()).put("status",original)
+   copy.remove("previous");copy.remove("former")
+   write(j,copy)
+  })
  }),-1,0,1f)
 }
 fun Shelf.write(before:J?,j:J)=bg{store.save(j,before?.toString());runOnUiThread{home();sync()}}
@@ -68,7 +81,13 @@ fun Shelf.accept(rows:List<J>)=bg{
  }}
  runOnUiThread{page="藏书";offset=0;q="";filter="全部";home();sync()}
 }
-fun Shelf.remove(j:J){warn("移至回收站","保留历史记录，可恢复"){write(j,J(j.toString()).put("previous",j.s("status")).put("status","trash"))}}
+fun Shelf.remove(j:J){
+ warn("移至回收站","保留历史记录，可恢复"){
+  val copy=J(j.toString()).put("former",j.s("status")).put("status","trash")
+  copy.remove("previous")
+  write(j,copy)
+ }
+}
 fun Shelf.edit(old:J,new:Boolean=false){
  val j=J(old.toString())
  val dialog=Dialog(this,if(dark)android.R.style.Theme_DeviceDefault_NoActionBar else android.R.style.Theme_DeviceDefault_Light_NoActionBar)
@@ -83,23 +102,79 @@ fun Shelf.edit(old:J,new:Boolean=false){
  fun refresh(){photo.removeAllViews();photo.addView(cover(j,110),-1,-1)}
  fun collect(){for((k,f)in fields)j.put(k,f.text.toString().trim())}
  fun selection(items:List<String>,value:String)=Spinner(this).apply{adapter=ArrayAdapter(this@edit,android.R.layout.simple_spinner_dropdown_item,items);setSelection(items.indexOf(value).coerceAtLeast(0))}
- val read=selection(listOf("未读","在读","已读","暂停","弃读"),j.s("state"))
+ val states=listOf("未读","在读","已读")
+ val previousState=j.s("state").ifBlank{"未读"}
+ val read=RadioGroup(this).apply{
+  orientation=LinearLayout.HORIZONTAL
+  for(state in states){
+   val option=RadioButton(this@edit).apply{id=View.generateViewId();text=state}
+   addView(option,RadioGroup.LayoutParams(0,-2,1f))
+   if(previousState==state)check(option.id)
+  }
+ }
  val trs=box()
  val lines=mutableListOf<()->J>()
+ fun checkStock(records:List<J>,allowExisting:Boolean=false):Long{
+  val total=records.sumOf{it.optLong("count")*(if(it.s("kind") in listOf("买入","受赠"))1L else -1L)}
+  require(total>=0||allowExisting&&total==old.stock().toLong()){"现存数量不能为负数，请先核对转出记录"}
+  require(total<=Int.MAX_VALUE){"现存数量超出范围"}
+  return total
+ }
  fun addTrade(t:J){
-  val date=field("日期",t.s("date"));val amt=field("数量",t.s("count"));val from=field("平台",t.s("platform"));val who=field("交易对方",t.s("party"))
-  val kind=selection(listOf("买入","受赠","赠出","卖出","遗失","丢弃"),t.s("kind").replace("送人","赠出"))
-  date.apply{textSize=14f;hint="年-月-日"}
-  amt.inputType=android.text.InputType.TYPE_CLASS_NUMBER
-  trs.add(box(true).apply{add(date,0,-2,2.1f);add(kind,0,-2,1.7f);add(amt,0,-2,1f)})
-  trs.add(box(true).apply{add(from,0,-2,1f);add(who,0,-2,1f)})
-  lines.add{
-   val n=amt.text.toString().toIntOrNull()?:0
-   require(n>0&&n<1000000){"数量须为正整数"}
-   if(date.text.isNotBlank()&&date.text.toString()!=t.s("date"))LocalDate.parse(date.text)
-   require(n==t.optInt("count")||n%j.optInt("volumes",1)==0){"请填写整套册数"}
-   t.put("kind",kind.selectedItem).put("count",n).put("platform",from.text.toString()).put("party",who.text.toString()).put("date",date.text.toString())
+  val date=field("年-月-日",t.s("date")).apply{textSize=14f}
+  val amt=field("数量",t.s("count")).apply{inputType=android.text.InputType.TYPE_CLASS_NUMBER}
+  val from=field("平台",t.s("platform"))
+  val who=field("交易对方",t.s("party"))
+  val original=t.s("kind").replace("送人","赠出")
+  val kind=selection(listOf("买入","受赠","赠出","卖出","遗失","丢弃"),original)
+  fun switchFields(){
+   val key=tradeField(kind.selectedItem.toString())
+   from.visibility=if(key=="platform")View.VISIBLE else View.GONE
+   who.visibility=if(key=="party")View.VISIBLE else View.GONE
   }
+  switchFields()
+  kind.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{
+   override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long)=switchFields()
+   override fun onNothingSelected(parent:AdapterView<*>?)=Unit
+  }
+  val row=box()
+  val line:()->J={
+   val n=amt.text.toString().toIntOrNull()?:0
+   require(n in 1..999999){"数量须为正整数"}
+   val day=date.text.toString().trim()
+   if(day.isNotBlank()&&day!=t.s("date"))require(runCatching{LocalDate.parse(day)}.isSuccess){"日期请使用年-月-日，例如 2025-05-01"}
+   val volumes=fields["volumes"]?.text.toString().toIntOrNull()?.takeIf{it>0}?:1
+   require(n==t.optInt("count")||n%volumes==0){"请填写整套册数"}
+   val selected=kind.selectedItem.toString()
+   val updated=J(t.toString()).put("kind",selected).put("count",n).put("date",day)
+   // Keep hidden historical data on untouched rows. Clear obsolete fields on type changes.
+   if(selected!=original){updated.remove("platform");updated.remove("party")}
+   when(tradeField(selected)){
+    "platform"->updated.put("platform",from.text.toString().trim())
+    "party"->updated.put("party",who.text.toString().trim())
+   }
+   updated
+  }
+  lines.add(line)
+  row.add(box(true).apply{
+   isBaselineAligned=false
+   add(date,0,-2,2.1f);add(kind,0,-2,1.7f);add(amt,0,-2,1f)
+  })
+  row.add(box(true).apply{
+   gravity=Gravity.CENTER_VERTICAL or Gravity.END
+   add(from,0,-2,1f);add(who,0,-2,1f)
+   add(button("删除记录"){
+    try{
+     val after=checkStock(lines.filterNot{it===line}.map{it()})
+     warn("删除这条流转记录？","${date.text}  ${kind.selectedItem}  ${amt.text} 册\n删除后现存 $after 册，确认保存后生效。"){
+      lines.remove(line)
+      trs.removeView(row)
+     }
+    }catch(e:Exception){toast(e.message?:"请核对剩余记录")}
+   },-2)
+  })
+  row.setPadding(0,0,0,dp(10))
+  trs.add(row)
  }
  val status=label("输入 ISBN 或豆瓣图书链接，获取书目与封面。",13)
  var fetching=false
@@ -116,12 +191,16 @@ fun Shelf.edit(old:J,new:Boolean=false){
    collect()
    val n=j.s("volumes").ifBlank{"1"}.toIntOrNull()
    require(n!=null&&n in 1..9999){"每套册数须为 1 到 9999"}
-   j.put("volumes",n).put("state",read.selectedItem)
+   val chosen=read.findViewById<RadioButton>(read.checkedRadioButtonId)?.text?.toString()
+   j.put("volumes",n).put("state",chosen?:previousState)
    val code=j.s("isbn")
    if(code.isNotEmpty()&&(new||code!=old.s("isbn")))j.put("isbn",isbn(code)?:error("ISBN 无效"))
    require(j.s("title").isNotBlank()||code.isNotEmpty()){"请输入书名或 ISBN，或先用豆瓣链接获取信息"}
-   j.put("trades",A(lines.map{it()}))
-   require(j.stock()>=0||j.stock()==old.stock()){"现存数量不能为负数"}
+   if(j.s("status")=="library"){
+    val records=lines.map{it()}
+    checkStock(records,records.size==old.trades().length())
+    j.put("trades",A(records))
+   }
    if(j.stock()>old.stock())j.put("entered",System.currentTimeMillis()).remove("entryEstimated")
    val pair=j.s("isbn") to j.s("douban")
    if(fetchedPair==pair)j.remove("lookup")
@@ -144,6 +223,8 @@ fun Shelf.edit(old:J,new:Boolean=false){
   }catch(e:Exception){toast(e.message?:"检查输入")}
  }
  layout.add(box(true).apply{
+  isBaselineAligned=false
+  setPadding(0,dp(6),0,dp(10))
   add(button("取消"){if(!saving)dialog.dismiss()},-2)
   add(label(if(new)"新增图书" else "编辑图书",17,true),0,-2,1f)
   add(button("确认保存",true){commit()},-2)
@@ -239,7 +320,9 @@ fun Shelf.edit(old:J,new:Boolean=false){
    runOnUiThread{if(dialog.isShowing)warn("确认建议",r.toString(2)){for(k in listOf("category","tags","description"))if(r.s(k).isNotBlank())fields[k]?.setText(r.s(k))}}
   }
  })
- v.add(label("阅读状态"));v.add(read)
+ v.add(label("阅读状态"))
+ if(previousState !in states)v.add(label("原状态为“$previousState”，不选择新状态时保留。",13))
+ v.add(read)
  if(j.s("status")=="library"){
  v.add(label("流转记录 · 数量按册填写",16,true))
  v.add(box(true).apply{
@@ -290,12 +373,18 @@ fun Shelf.scan(panel:LinearLayout){
  }
  scanner=Scanner(this,{hint.text=it},{stage(it)})
  panel.add(scanner!!,-1,0,1f)
- panel.add(hint);panel.add(input)
+ panel.add(hint.apply{maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END})
  panel.add(box(true).apply{
-  add(button("拍照识别"){captureBook()},-2)
-  add(button("补光"){scanner?.flash()},-2)
+  isBaselineAligned=false
+  add(input,0,-2,1f)
   add(button("暂存"){last="";stage(input.text.toString())},-2)
-  add(button("结束扫描",true){page="待确认";home()},-2)
+ })
+ panel.add(box(true).apply{
+  isBaselineAligned=false
+  setPadding(0,dp(4),0,dp(14))
+  add(button("拍照识别"){captureBook()},0,-2,1.25f)
+  add(button("补光"){scanner?.flash()},0,-2,0.85f)
+  add(button("结束扫描",true){scanner?.stop();page="待确认";home()},0,-2,1.25f)
  })
  if(checkSelfPermission("android.permission.CAMERA")!=0)requestPermissions(arrayOf("android.permission.CAMERA"),1)
 }

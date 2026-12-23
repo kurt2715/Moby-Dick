@@ -27,6 +27,13 @@ func isbn13(_ value:String)->String?{
     if a.count==13 && a[12] != checksum{return nil}
     return a.prefix(12).map(String.init).joined()+String(checksum)
 }
+func tradeAttribute(_ kind:String)->(key:String,label:String)?{
+    switch kind{
+    case "买入","卖出": return ("platform","平台")
+    case "受赠","赠出": return ("party","对方")
+    default:return nil
+    }
+}
 struct Book:Identifiable,@unchecked Sendable {
     var raw:Row
     var aliases=""
@@ -47,6 +54,27 @@ struct Book:Identifiable,@unchecked Sendable {
     var title:String{self["title"].isEmpty ? (self["isbn"].isEmpty ? "待补全" : self["isbn"]) : self["title"]}
     var volumes:Int{max(1,raw["volumes"] as? Int ?? 1)}
     var trades:[Row]{get{raw["trades"] as? [Row] ?? []}set{raw["trades"]=newValue;count=Self.quantity(newValue)}}
+    var previousSection:String{
+        [self["former"],self["previous"]].first{["library","wish","pending"].contains($0)} ?? "library"
+    }
+    mutating func toggleTrash(){
+        if self["status"]=="trash"{
+            self["status"]=previousSection
+            raw.removeValue(forKey:"former")
+            raw.removeValue(forKey:"previous")
+        }else{
+            self["former"]=self["status"]
+            raw.removeValue(forKey:"previous")
+            self["status"]="trash"
+        }
+    }
+    mutating func deleteTrade(at i:Int)throws{
+        var remaining=trades
+        guard remaining.indices.contains(i) else{throw Failure("记录已变更，请重新选择")}
+        remaining.remove(at:i)
+        guard Self.quantity(remaining)>=0 else{throw Failure("删除后现存数量会小于零，请先核对出库记录。")}
+        trades=remaining
+    }
     var entered:Int{raw["entered"] as? Int ?? 0}
     var stock:String{
         let n=count
