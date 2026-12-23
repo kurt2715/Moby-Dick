@@ -54,16 +54,45 @@ struct Snapshot: Sendable {
 actor Store {
   let db = Storage()
   var signedIn = false
+  private var latest: [Book]?
   func setLogin(_ ready: Bool) { signedIn = ready }
   func reload() throws -> Snapshot {
+    try snapshot(using: db.rows())
+  }
+  private func snapshot(using books: [Book]) throws -> Snapshot {
+    latest = books
     let conflicts = try db.query("SELECT id,conflict FROM books WHERE conflict IS NOT NULL")
     return try Snapshot(
-      all: db.rows(), service: Service(ready: signedIn),
+      all: books, service: Service(ready: signedIn),
       count: Int(db.query("SELECT count(*) FROM books WHERE dirty=1")[0][0]) ?? 0,
       conflicts: Dictionary(uniqueKeysWithValues: conflicts.map { ($0[0], $0[1]) }))
   }
-  func save(_ books: [Book]) throws { try db.save(books) }
+  func save(_ books: [Book]) throws {
+    latest = nil
+    try db.save(books)
+  }
+  // Serialize the commit and snapshot on the same actor. Remote writes invalidate this fast path.
+  func saveDraft(_ draft: Book) throws -> Snapshot {
+    let saved = try db.save([draft])[0]
+    guard var rows = latest else { return try reload() }
+    latest = nil
+    if let old = rows.firstIndex(where: { $0.id == saved.id }) { rows.remove(at: old) }
+    var lo = 0
+    var hi = rows.count
+    while lo < hi {
+      let mid = (lo + hi) / 2
+      let item = rows[mid]
+      if item.entered > saved.entered || (item.entered == saved.entered && item.id < saved.id) {
+        lo = mid + 1
+      } else {
+        hi = mid
+      }
+    }
+    rows.insert(saved, at: lo)
+    return try snapshot(using: rows)
+  }
   func resolve(_ id: String, _ conflict: String, local: Bool) throws {
+    latest = nil
     guard let rev = try parse(conflict)["rev"] as? Int else { throw Failure("无法取得冲突版本") }
     try db.transaction {
       guard try db.query("SELECT conflict FROM books WHERE id=?", [id]).first?.first == conflict
@@ -79,6 +108,7 @@ actor Store {
     }
   }
   func receive(_ row: Row) throws {
+    latest = nil
     guard let id = row["id"] as? String, let rev = row["rev"] as? Int,
       let body = row["body"] as? String
     else { throw Failure("服务端响应不完整") }
@@ -167,20 +197,25 @@ actor Store {
         let clashes = result["conflicts"] as? [Row], let incoming = result["changes"] as? [Row]
       else { throw Failure("同步响应不完整") }
       changed = changed || !acks.isEmpty || !clashes.isEmpty || !incoming.isEmpty
-      try db.transaction {
-        for ack in acks {
-          guard let id = ack["id"] as? String, let rev = ack["rev"] as? Int,
-            let token = ack["token"] as? String
-          else { throw Failure("同步回执无效") }
-          try db.query(
-            "UPDATE books SET rev=?, dirty=CASE WHEN token=? THEN 0 ELSE dirty END WHERE id=? AND rev<?",
-            [String(rev), token, id, String(rev)])
-        }
-        for item in clashes + incoming { try receive(item) }
-        try db.set("cursor", String(cursor))
-      }
+      try applySync(acks: acks, clashes: clashes, incoming: incoming, cursor: cursor)
       if result["more"] as? Bool != true && records.count < 60 { break }
     }
     return changed
+  }
+  func applySync(acks: [Row], clashes: [Row], incoming: [Row], cursor: Int) throws {
+    // A replay can advance rev through an acknowledgement even when the change feed is empty.
+    if !acks.isEmpty { latest = nil }
+    try db.transaction {
+      for ack in acks {
+        guard let id = ack["id"] as? String, let rev = ack["rev"] as? Int,
+          let token = ack["token"] as? String
+        else { throw Failure("同步回执无效") }
+        try db.query(
+          "UPDATE books SET rev=?, dirty=CASE WHEN token=? THEN 0 ELSE dirty END WHERE id=? AND rev<?",
+          [String(rev), token, id, String(rev)])
+      }
+      for item in clashes + incoming { try receive(item) }
+      try db.set("cursor", String(cursor))
+    }
   }
 }

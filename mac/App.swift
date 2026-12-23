@@ -7,37 +7,44 @@ let states=["未读","在读","已读","暂停","弃读"]
 let directions=["买入","受赠","卖出","赠出","遗失","丢弃"]
 let columns=[("author","作者"),("country","国家"),("translator","译者"),("publisher","出版社"),("published","出版日期"),("isbn","ISBN")]
 let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签"),("included","附带书")]
-@MainActor final class Model: ObservableObject {
+@MainActor @Observable final class Model {
  let store=Store()
  let monitor=NWPathMonitor()
- @Published var snapshot=Snapshot(all:[],service:Service(),count:0,conflicts:[:])
- @Published var page="library" {didSet{if page != oldValue{detail=nil;query="";filter="全部";selected=[];selecting=false;aiText="";refresh()}}}
- @Published var detail:String?
- @Published var edit:Book?
- @Published var filter="全部"{didSet{refresh()}}
- @Published var query=""{didSet{aiText="";refresh()}}
- @Published var newest=true{didSet{refresh()}}
- @Published var shown=[Book]()
- @Published var amount=0
+ var snapshot=Snapshot(all:[],service:Service(),count:0,conflicts:[:])
+ var page="library" {didSet{if page != oldValue{detail=nil;changingSection=true;query="";filter="全部";selected=[];selecting=false;aiText="";changingSection=false;refresh()}}}
+ private var changingSection=false
+ private var catalogDirty=false
+ func deferCatalogRefresh(){catalogDirty=true;generation+=1}
+ var detail:String?{
+    didSet{if detail==nil && catalogDirty{refresh()}}
+ }
+ var edit:Book?
+ var filter="全部"{didSet{refresh()}}
+ var query=""{didSet{aiText="";refresh()}}
+ var newest=true{didSet{refresh()}}
+ var shown=[Book]()
+ var amount=0
  private var again=false
  private var retryAfter=[String:Date]()
- @Published var selected=Set<String>()
- @Published var info="正在打开书库"
- @Published var aiText=""
- @Published var error=""
- @Published var busy=false
- @Published var loaded=false
- @Published var signing=false
- @Published var duplicate:Book?
- @Published var addCode=false
- @Published var batch=false
- @Published var selecting=false
- @Published var checking=false
+ var selected=Set<String>()
+ var info="正在打开书库"
+ var aiText=""
+ var error=""
+ var busy=false
+ var loaded=false
+ var signing=false
+ var duplicate:Book?
+ var addCode=false
+ var batch=false
+ var selecting=false
+ var checking=false
  var generation=0
  var started=false
 
- var current:Book?{snapshot.all.first{$0.id==detail}}
+ var current:Book?{guard let detail else{return nil};return snapshot.all.first{$0.id==detail}}
  func refresh(){
+    if changingSection{return}
+    catalogDirty=false
     generation+=1
     aiText=""
     let id=generation,list=snapshot.all,section=page,f=filter,down=newest
@@ -66,6 +73,10 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
  func start()async{
     guard !started else{return};started=true
     await reload()
+    // Load the transliteration tables off the main thread before the first user query or write.
+    if var sample=snapshot.all.first{
+        Task.detached(priority:.utility){sample.index()}
+    }
     if await GoogleSession.shared.restore(){await store.setLogin(true);await reload()}
     monitor.pathUpdateHandler={ [weak self] path in if path.status == .satisfied{Task{@MainActor in self?.online()}} }
     monitor.start(queue:DispatchQueue(label:"whale.network"))
@@ -178,9 +189,9 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
  }
 }
 @main struct Whale:App{
- @StateObject var model=Model()
+ @State var model=Model()
  var body:some Scene{
-    Window("白鲸 · Moby Dick",id:"main"){Shelf().environmentObject(model).frame(minWidth:860,minHeight:600)}
+    Window("白鲸 · Moby Dick",id:"main"){Shelf(m:model).environment(model).frame(minWidth:860,minHeight:600)}
        .defaultSize(width:1180,height:780)
  }
 }

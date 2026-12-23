@@ -2,10 +2,11 @@ import SwiftUI
 import Vision
 
 struct Shelf:View{
- @EnvironmentObject var m:Model
+ @Bindable var m:Model
  @Environment(\.scenePhase) var phase
  @AppStorage("mode") var mode="跟随系统"
  @AppStorage("grid") var grid=true
+ @State private var limit=240
  @State private var code=""
  @State private var change=""
  @FocusState private var focused:Bool
@@ -52,6 +53,9 @@ struct Shelf:View{
     }
     .tint(.teal).preferredColorScheme(mode=="深色" ? .dark:mode=="浅色" ? .light:nil)
     .task{
+        #if UI_ACCEPTANCE
+        Task { await Acceptance.shared.run(m) }
+        #endif
         await m.start()
         while !Task.isCancelled{
             do{try await Task.sleep(for:.seconds(90))}catch{return}
@@ -59,8 +63,20 @@ struct Shelf:View{
         }
     }
     .onChange(of:phase){_,phase in if phase == .active{m.online()}}
-    .sheet(item:$m.edit){book in Editor(b:book).environmentObject(m)}
-    .sheet(isPresented:$m.batch){BatchEdit().environmentObject(m)}
+    .disabled(m.edit != nil)
+    .accessibilityHidden(m.edit != nil)
+    .overlay{
+        if let book=m.edit {
+            ZStack{
+                Color.black.opacity(0.25).ignoresSafeArea()
+                Editor(b:book).id(book.id).environment(m)
+                  .background(.background,in:RoundedRectangle(cornerRadius:16))
+                  .overlay(RoundedRectangle(cornerRadius:16).stroke(.secondary.opacity(0.25)))
+                  .padding(14)
+            }
+        }
+    }
+    .sheet(isPresented:$m.batch){BatchEdit().environment(m)}
     .sheet(isPresented:$m.addCode){isbnForm}
     .alert("白鲸",isPresented:Binding(get:{!m.error.isEmpty},set:{if !$0{m.error=""}})){Button("知道了"){m.error=""}}message:{Text(m.error)}
     .confirmationDialog("本机已有此 ISBN",isPresented:Binding(get:{m.duplicate != nil},set:{if !$0{m.duplicate=nil}}),presenting:m.duplicate){b in
@@ -115,14 +131,30 @@ struct Shelf:View{
        else{
         ScrollView{
          LazyVGrid(columns:grid && !m.selecting && m.page != "pending" ? [GridItem(.adaptive(minimum:158),spacing:12)] : [GridItem(.flexible())],spacing:18){
-             ForEach(m.shown){b in
-                if grid && !m.selecting && m.page != "pending"{tile(b)}
-                else{line(b)}
+             if grid && !m.selecting && m.page != "pending" {
+                ForEach(Array(m.shown.prefix(limit).enumerated()),id:\.element.id){index,b in
+                    tile(b).onAppear{
+                        if index%5==0{
+                            let next=Array(m.shown.dropFirst(index+10).prefix(5))
+                            Task{await Images.shared.prefetch(next)}
+                        }
+                    }
+                }
+             }else{
+                ForEach(m.shown.prefix(limit)){b in line(b)}
+             }
+             if limit<m.shown.count {
+                Color.clear.frame(height:1).onAppear{limit+=120}
              }
          }.padding(.vertical,8)
         }.id(m.page+String(grid))
+        .onChange(of:m.query){_,_ in limit=240}
+        .onChange(of:m.page){_,_ in limit=240}
        }
     }.padding(22)
+    #if UI_ACCEPTANCE
+    .background(UIMarker(value:"list/\(m.page)/\(m.shown.count)/\(m.shown.first?.id ?? "-")"))
+    #endif
  }
  func tile(_ b:Book)->some View{
     Button{m.detail=b.id}label:{
@@ -159,7 +191,7 @@ struct Shelf:View{
  }
 }
 struct Details:View{
- @EnvironmentObject var m:Model
+ @Environment(Model.self) var m
  let book:Book
  var body:some View{
     ScrollView{
@@ -180,7 +212,7 @@ struct Details:View{
                 if book.volumes>1{field("分册","每套 \(book.volumes) 册")}
                 if !book["included"].isEmpty{field("附带书",book["included"])}
                 if let url=secureURL(book["douban"]){Link("豆瓣条目 ↗",destination:url)}
-            }.textSelection(.enabled)
+            }
         }.padding(.top,12)
         if !book["category"].isEmpty || !book["tags"].isEmpty{Text(book["category"]+"   "+book["tags"]).foregroundStyle(.secondary)}
         if !book["description"].trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{Text("说明").font(.headline);Text(book["description"]).textSelection(.enabled)}
@@ -200,9 +232,15 @@ struct Details:View{
             }
         }
       }.padding(28).frame(maxWidth:920)
+      #if UI_ACCEPTANCE
+      .background(UIMarker(value:"book/"+book.title))
+      #endif
     }
  }
  func field(_ label:String,_ value:String)->some View{
     HStack(alignment:.top){Text(label).foregroundStyle(.secondary).frame(width:78,alignment:.leading);Text(value.isEmpty ? "待核对":value)}
+      .contextMenu{
+        if !value.isEmpty {Button("复制"+label){NSPasteboard.general.clearContents();NSPasteboard.general.setString(value,forType:.string)}}
+      }
  }
 }

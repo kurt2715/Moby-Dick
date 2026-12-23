@@ -32,14 +32,21 @@ struct Book:Identifiable,@unchecked Sendable {
     var aliases=""
     var token=""
     var rev=0
-    var id:String{self["id"]}
-    init(_ raw:Row){self.raw=raw}
-    init(_ status:String="library"){raw=["id":UUID().uuidString,"status":status,"state":"未读","volumes":1,"entered":0,"trades":status=="library" ? [trade()] : []]}
-    subscript(_ k:String)->String{get{raw[k] as? String ?? ""}set{raw[k]=newValue}}
+    private(set) var id:String
+    private(set) var count:Int
+    private static func quantity(_ trades:[Row])->Int{
+        trades.reduce(0){n,r in n+((r["count"] as? Int ?? 0) * (["买入","受赠"].contains(r["kind"] as? String ?? "") ? 1 : -1))}
+    }
+    init(_ raw:Row){
+        self.raw=raw
+        id=raw["id"] as? String ?? ""
+        count=Self.quantity(raw["trades"] as? [Row] ?? [])
+    }
+    init(_ status:String="library"){self.init(["id":UUID().uuidString,"status":status,"state":"未读","volumes":1,"entered":0,"trades":status=="library" ? [trade()] : []])}
+    subscript(_ k:String)->String{get{raw[k] as? String ?? ""}set{raw[k]=newValue;if k=="id"{id=newValue}}}
     var title:String{self["title"].isEmpty ? (self["isbn"].isEmpty ? "待补全" : self["isbn"]) : self["title"]}
-    var count:Int{trades.reduce(0){n,r in n+((r["count"] as? Int ?? 0) * (["买入","受赠"].contains(r["kind"] as? String ?? "") ? 1 : -1))}}
     var volumes:Int{max(1,raw["volumes"] as? Int ?? 1)}
-    var trades:[Row]{get{raw["trades"] as? [Row] ?? []}set{raw["trades"]=newValue}}
+    var trades:[Row]{get{raw["trades"] as? [Row] ?? []}set{raw["trades"]=newValue;count=Self.quantity(newValue)}}
     var entered:Int{raw["entered"] as? Int ?? 0}
     var stock:String{
         let n=count
@@ -64,7 +71,7 @@ final class Storage:@unchecked Sendable{
         if db != nil{return}
         try FileManager.default.createDirectory(at:path.appendingPathComponent("Covers"),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         guard let resource=Bundle.main.url(forResource:"library",withExtension:"sql") else{throw Failure("缺少初始化脚本")}
-        let sql=try String(contentsOf:resource,encoding:.utf8)
+        let sql=try String(contentsOf:resource,encoding:.utf8)+"\nCREATE INDEX IF NOT EXISTS books_conflicts ON books(id) WHERE conflict IS NOT NULL;"
         guard sqlite3_open(path.appendingPathComponent("library.sqlite").path,&db)==SQLITE_OK else{db=nil;throw Failure("无法打开数据库")}
         sqlite3_busy_timeout(db,4000)
         if sqlite3_exec(db,sql,nil,nil,nil) != SQLITE_OK{let e=error();sqlite3_close(db);db=nil;throw e}
@@ -95,15 +102,19 @@ final class Storage:@unchecked Sendable{
             var b=Book(try parse(r[0]));b.aliases=r[1];b.rev=Int(r[2]) ?? 0;b.token=r[3];return b
         }
     }
-    func save(_ books:[Book])throws{
+    @discardableResult func save(_ books:[Book])throws->[Book]{
+        var written=[Book]()
         try transaction{
             for var b in books{
                 if let old=try query("SELECT rev,token,conflict FROM books WHERE id=?",[b.id]).first{
                     guard old[0]==String(b.rev),old[1]==b.token,old[2].isEmpty else{throw Failure("图书已更新或存在同步冲突，请重新打开")}
                 }
                 b.index()
-                try query("INSERT INTO books(id,body,search,entered,dirty,token) VALUES (?,?,?,?,1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body,search=excluded.search,entered=excluded.entered,dirty=1,token=excluded.token",[b.id,try stringify(b.raw),b.aliases,String(b.entered),UUID().uuidString])
+                b.token=UUID().uuidString
+                try query("INSERT INTO books(id,body,search,entered,dirty,token) VALUES (?,?,?,?,1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body,search=excluded.search,entered=excluded.entered,dirty=1,token=excluded.token",[b.id,try stringify(b.raw),b.aliases,String(b.entered),b.token])
+                written.append(b)
             }
         }
+        return written
     }
 }

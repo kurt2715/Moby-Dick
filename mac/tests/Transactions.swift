@@ -90,6 +90,35 @@ import Foundation
     precondition(s.all[0].rev == 3 && s.all[0].token == "server")
     precondition(isbn13("0-306-40615-2") == "9780306406157" && isbn13("9780306406156") == nil)
     precondition(coverFile("../private") == nil)
+    var added = Book()
+    added["title"] = "验收副本"
+    added.raw["entered"] = nowMS()
+    let inserted = try await store.saveDraft(added)
+    precondition(inserted.all.count == 2 && inserted.all.first?.id == added.id)
+    var edited = inserted.all[0]
+    edited.trades[0]["count"] = 7
+    edited["title"] = "修改标题"
+    let updated = try await store.saveDraft(edited)
+    let disk = try await store.reload()
+    precondition(
+      updated.all.map(\.id) == disk.all.map(\.id)
+        && updated.all.first?.token == disk.all.first?.token)
+    precondition(
+      updated.all[0].count == 7 && disk.all[0].count == 7 && SearchPlan("修改标题").test(updated.all[0])
+    )
+    do {
+      _ = try await store.saveDraft(edited)
+      fatalError("duplicate editor commit")
+    } catch {}
+    let ack: Row = ["id": added.id, "rev": 5, "token": updated.all[0].token]
+    try await store.applySync(acks: [ack], clashes: [], incoming: [], cursor: 8)
+    let afterAck = try await store.saveDraft(Book("wish"))
+    precondition(afterAck.all.first { $0.id == added.id }?.rev == 5 && afterAck.count == 1)
+    do {
+      _ = try await store.saveDraft(updated.all[0])
+      fatalError("stale pre-ack draft")
+    } catch {}
+    print("Ack-only replay and incremental snapshot checks passed")
     let db = store.db
     try db.set("seedCovers", "1")
     for i in 0..<17 {

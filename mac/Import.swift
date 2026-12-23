@@ -39,7 +39,7 @@ extension Model{
  }
 }
 struct BatchEdit:View{
- @EnvironmentObject var m:Model
+ @Environment(Model.self) var m
  @Environment(\.dismiss) var close
  @State var state=""
  @State var category=""

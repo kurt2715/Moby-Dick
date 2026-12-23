@@ -14,7 +14,7 @@ func secureURL(_ text:String) -> URL? {
 }
 func thumb(_ data:Data,_ size:Int) -> NSImage? {
     guard let src=CGImageSourceCreateWithData(data as CFData,nil),
-          let cg=CGImageSourceCreateThumbnailAtIndex(src,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:size,kCGImageSourceCreateThumbnailWithTransform:true] as CFDictionary) else{return nil}
+          let cg=CGImageSourceCreateThumbnailAtIndex(src,0,[kCGImageSourceShouldCacheImmediately:true,kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:size,kCGImageSourceCreateThumbnailWithTransform:true] as CFDictionary) else{return nil}
     return NSImage(cgImage:cg,size:NSSize(width:cg.width,height:cg.height))
 }
 func jpeg(_ data:Data,size:Int=840) throws -> Data {
@@ -29,19 +29,34 @@ func download(_ url:URL) async throws -> Data {
     guard (response as? HTTPURLResponse)?.statusCode==200 else{throw Failure("下载失败，请稍后重试或上传图片")}
     return data
 }
+private final class CachedJackets:@unchecked Sendable {
+    let cache=NSCache<NSString,NSImage>()
+    init(){cache.countLimit=24;cache.totalCostLimit=7*1024*1024}
+    func get(_ source:String,_ size:Int)->NSImage?{cache.object(forKey:"\(source)-\(size)" as NSString)}
+}
 actor Images {
     static let shared=Images()
     private var api=Service()
-    private let cache=NSCache<NSString,NSImage>()
-    init(){cache.countLimit=65;cache.totalCostLimit=24*1024*1024}
+    private nonisolated let memory=CachedJackets()
+    nonisolated func cached(_ sources:[String],size:Int)->NSImage?{
+        guard let source=sources.first(where:{!$0.isEmpty}),source.utf8.count<=512 else{return nil}
+        return memory.get(source,size)
+    }
+    func prefetch(_ books:[Book])async{
+        for book in books{
+            if Task.isCancelled{return}
+            guard let file=coverFile(book["coverKey"]),FileManager.default.fileExists(atPath:file.path) else{continue}
+            _=await load(["cover:"+book["coverKey"]],size:300)
+        }
+    }
     func load(_ sources:[String],size:Int) async -> NSImage? {
         let base=FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0].appendingPathComponent("MobyDick")
         for ref in sources where !ref.isEmpty {
             if Task.isCancelled{return nil}
-            let id=digest(ref)
-            let key="\(id)-\(size)" as NSString
-            if let img=cache.object(forKey:key){return img}
-            let file=base.appendingPathComponent(id)
+            let localCover=ref.hasPrefix("cover:")
+            let key="\(ref.utf8.count>512 ? digest(ref) : ref)-\(size)" as NSString
+            if let img=memory.cache.object(forKey:key){return img}
+            let file=localCover ? base : base.appendingPathComponent(digest(ref))
             var bytes:Data?
             if ref.hasPrefix("cover:"),let url=coverFile(String(ref.dropFirst(6))){
                 bytes=try? Data(contentsOf:url)
@@ -60,7 +75,7 @@ actor Images {
                 try? compressed.write(to:file,options:.atomic)
                 bytes=compressed
             }
-            if let bytes,let img=thumb(bytes,size){cache.setObject(img,forKey:key,cost:size*size*3);return img}
+            if let bytes,let img=thumb(bytes,size){memory.cache.setObject(img,forKey:key,cost:size*size*3);return img}
         }
         return nil
     }
@@ -71,20 +86,25 @@ struct Jacket:View {
     var width:CGFloat=120
     var status:String=""
     @State private var image:NSImage?
+    init(title:String,sources:[String],width:CGFloat=120,status:String=""){
+        self.title=title;self.sources=sources;self.width=width;self.status=status
+        _image=State(initialValue:Images.shared.cached(sources,size:width>160 ? 650:300))
+    }
     var body:some View {
         ZStack {
-            LinearGradient(colors:[.indigo,.teal],startPoint:.topLeading,endPoint:.bottomTrailing)
             if let image {Image(nsImage:image).resizable().scaledToFit().background(.black)}
-            else {Text(title).font(.system(size:max(10,width/7),weight:.medium,design:.serif)).foregroundStyle(.white).multilineTextAlignment(.center).padding(7)}
+            else {
+                LinearGradient(colors:[.indigo,.teal],startPoint:.topLeading,endPoint:.bottomTrailing)
+                Text(title).font(.system(size:max(10,width/7),weight:.medium,design:.serif)).foregroundStyle(.white).multilineTextAlignment(.center).padding(7)}
         }
-        .frame(width:width,height:width*1.44).clipShape(RoundedRectangle(cornerRadius:5)).shadow(color:.black.opacity(0.2),radius:3,y:2)
+        .frame(width:width,height:width*1.44).clipShape(RoundedRectangle(cornerRadius:5))
         .overlay(alignment:.topTrailing){
             if !status.isEmpty{
                 VStack(spacing:-2){Image(systemName:"fish.fill");Text(status).font(.caption).bold()}
-                    .padding(4).foregroundStyle(status=="已读" ? Color.red:Color.teal).background(.thinMaterial,in:Circle()).rotationEffect(.degrees(10)).offset(x:6,y:-9)
+                    .padding(4).foregroundStyle(status=="已读" ? Color.red:Color.teal).background(Color(nsColor:.windowBackgroundColor).opacity(0.63),in:Circle()).rotationEffect(.degrees(10)).offset(x:6,y:-9)
             }
         }
-        .task(id:sources){image=nil;let loaded=await Images.shared.load(sources,size:width>160 ? 650 : 300);if !Task.isCancelled{image=loaded}}
+        .task(id:sources){if let cached=Images.shared.cached(sources,size:width>160 ? 650:300){if image !== cached{image=cached};return};image=nil;let loaded=await Images.shared.load(sources,size:width>160 ? 650 : 300);if !Task.isCancelled{image=loaded}}
     }
 }
 

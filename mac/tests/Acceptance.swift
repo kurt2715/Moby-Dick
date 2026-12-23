@@ -1,0 +1,236 @@
+#if UI_ACCEPTANCE
+  import SwiftUI
+  import QuartzCore
+
+  // The shim is linked exclusively into the isolated, optimized acceptance bundle.
+  struct UIMarker: NSViewRepresentable {
+    let value: String
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) {
+      view.identifier = NSUserInterfaceItemIdentifier(value)
+      Acceptance.shared.probes.setObject(view, forKey: value as NSString)
+      Acceptance.shared.marker = value
+      Acceptance.shared.probe = view
+    }
+  }
+
+  func metrics() -> [String: Double] {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(
+      MemoryLayout.size(ofValue: info) / MemoryLayout<integer_t>.stride)
+    let code = withUnsafeMutablePointer(to: &info) {
+      $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+        task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+      }
+    }
+    precondition(code == KERN_SUCCESS)
+    return [
+      "footprint_MB": Double(info.phys_footprint) / 1e6, "rss_MB": Double(info.resident_size) / 1e6,
+      "peak_rss_MB": Double(info.resident_size_peak) / 1e6,
+    ]
+  }
+
+  @MainActor final class Acceptance: NSObject {
+    static let shared = Acceptance()
+    let probes = NSMapTable<NSString, NSView>.strongToWeakObjects()
+    var marker = ""
+    weak var probe: NSView?
+    var saveDraft: (() -> Void)?
+    var commitStart = 0.0
+    var commitLabel = ""
+    func committed() { measure(commitLabel, (now - commitStart) * 1000) }
+    var results = [String: [Double]]()
+    var window: NSWindow!
+    var scroll: NSScrollView?
+    var frames = [Double]()
+    var offsets = [Double]()
+    var started = false
+    var now: Double { CACurrentMediaTime() }
+    var args: [String: String] { ProcessInfo.processInfo.environment }
+    var loops: Int { Int(args["WHALE_LOOPS"]!)! }
+    func check(_ value: Bool, _ text: String) {
+      if !value {
+        FileHandle.standardError.write(Data(("验收失败 " + text + " " + marker + "\n").utf8))
+        exit(3)
+      }
+    }
+    func measure(_ name: String, _ value: Double) {
+      if name.hasSuffix("_ms") && name != "frame_ms" {
+        print(name, value)
+        fflush(stdout)
+      }
+      results[name, default: []].append(value)
+    }
+    func sample(_ phase: String) {
+      for (name, value) in metrics() { measure(phase + "_" + name, value) }
+    }
+    func wait(_ ready: () -> Bool) async {
+      let timeout = now + 8
+      while !ready() {
+        check(now < timeout, "等待更新超时")
+        try? await Task.sleep(for: .milliseconds(1))
+      }
+    }
+    func presented(_ expected: String) async {
+      await wait {
+        guard let live = self.probes.object(forKey: expected as NSString),
+          live.identifier?.rawValue == expected, live.window?.isVisible == true
+        else { return false }
+        self.probe = live
+        return true
+      }
+      window = probe!.window!
+      window.contentView!.layoutSubtreeIfNeeded()
+      window.displayIfNeeded()
+      CATransaction.flush()
+      check(probe!.bounds.width > 0 && probe!.bounds.height > 0, "布局")
+    }
+    func time(_ name: String, _ expected: String, _ action: () -> Void) async {
+      let t = now
+      action()
+      await presented(expected)
+      measure(name, (now - t) * 1000)
+      sample("active")
+    }
+    func allViews(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(allViews) }
+    @objc func frame(_ link: CADisplayLink) {
+      guard let s = scroll else { return }
+      let before = s.contentView.bounds.origin.y
+      s.contentView.scroll(to: NSPoint(x: 0, y: before + 28))
+      s.reflectScrolledClipView(s.contentView)
+      let after = s.contentView.bounds.origin.y
+      if after != before {
+        frames.append(now)
+        offsets.append(after)
+      }
+    }
+    func scrolling() async {
+      let list = allViews(window.contentView!).compactMap { $0 as? NSScrollView }
+      scroll = list.max {
+        ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0)
+      }
+      if scroll == nil {
+        print("Unable to find scroll view")
+        return
+      }
+      let link = window.displayLink(target: self, selector: #selector(frame(_:)))
+      link.add(to: .main, forMode: .common)
+      let finish = now + 5
+      while now < finish {
+        try? await Task.sleep(for: .milliseconds(100))
+        sample("active")
+      }
+      link.invalidate()
+      guard frames.count > 2 else {
+        print("No scroll frames")
+        return
+      }
+      measure("scroll_FPS", Double(frames.count - 1) / (frames.last! - frames.first!))
+      measure("scroll_distance", offsets.last! - offsets.first!)
+      measure("display_Hz", Double(window.screen?.maximumFramesPerSecond ?? 0))
+      for (a, b) in zip(frames, frames.dropFirst()) { measure("frame_ms", (b - a) * 1000) }
+    }
+    func finish() throws {
+      let data = try JSONSerialization.data(
+        withJSONObject: results, options: [.prettyPrinted, .sortedKeys])
+      try data.write(to: baseDir.appendingPathComponent("result.json"), options: .atomic)
+      exit(0)
+    }
+    func run(_ model: Model) async {
+      if started { return }
+      started = true
+      check(
+        CommandLine.arguments.contains("--test-dir")
+          && FileManager.default.fileExists(
+            atPath: baseDir.appendingPathComponent("acceptance.fixture").path),
+        "只接受隔离库")
+      let all = "list/library/10000/fixture-00000"
+      await presented(all)
+      measure("cold_ms", (Date().timeIntervalSince1970 - Double(args["WHALE_LAUNCH"]!)!) * 1000)
+      check(model.amount == 15000 && !model.snapshot.service.ready, "合成库初始化")
+      sample("launch")
+      if loops == 0 {
+        try! finish()
+        return
+      }
+      try? await Task.sleep(for: .seconds(2))
+      sample("idle")
+      let start = now
+      let cpu = clock()
+      try? await Task.sleep(for: .seconds(4))
+      measure("idle_CPU_pct", 100 * Double(clock() - cpu) / Double(CLOCKS_PER_SEC) / (now - start))
+      sample("idle")
+      NSApp.activate()
+      try? await Task.sleep(for: .milliseconds(500))
+      for _ in 0..<loops {
+        NSApp.hide(nil)
+        try? await Task.sleep(for: .milliseconds(300))
+        if !NSApp.isHidden {
+          print("hide unavailable")
+          break
+        }
+        let t = now
+        NSApp.unhide(nil)
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        await wait { !NSApp.isHidden && self.window.isVisible }
+        await presented(all)
+        measure("warm_ms", (now - t) * 1000)
+        try? await Task.sleep(for: .milliseconds(300))
+      }
+      print("scroll", window.occlusionState.rawValue)
+      fflush(stdout)
+      await scrolling()
+      try? await Task.sleep(for: .milliseconds(500))
+      for i in 0..<loops {
+        let target = 9900 + i
+        let title = "藏书测试第\(target)卷"
+        let id = String(format: "fixture-%05d", target)
+        let expected = "list/library/1/" + id
+        await time("search_ms", expected) { model.query = title }
+        check(model.shown.first?.title == title, "书名查询")
+        await time("detail_ms", "book/" + title) { model.detail = id }
+        await time("back_ms", expected) { model.detail = nil }
+        await time("isbn_ms", "list/library/1/fixture-00000") {
+          model.query = model.snapshot.all[0]["isbn"]
+        }
+        await time("clear_ms", all) { model.query = "" }
+        await time("filter_ms", "list/library/3333/fixture-00001") { model.filter = "在读" }
+        await time("filter_reset_ms", all) { model.filter = "全部" }
+        await time("switch_ms", "list/wish/0/-") { model.page = "wish" }
+        await time("switch_ms", all) { model.page = "library" }
+      }
+      for i in 0..<loops {
+        var draft = Book()
+        draft["title"] = "验收新增第\(i)册"
+        draft["author"] = "测试作者"
+        for label in ["insert_ms", "edit_ms"] {
+          saveDraft = nil
+          model.edit = draft
+          await wait { self.saveDraft != nil }
+          try? await Task.sleep(for: .milliseconds(120))
+          await time(label, "book/" + draft.title) {
+            self.commitStart = now
+            self.commitLabel = "commit_" + label
+            self.saveDraft!()
+          }
+          saveDraft = nil
+          check(
+            model.edit == nil && model.current?.id == draft.id
+              && model.current?.title == draft.title, "保存")
+          await wait { self.window.attachedSheet == nil }
+          try? await Task.sleep(for: .milliseconds(100))
+          draft = model.current!
+          draft["title"] = "验收修改第\(i)册"
+        }
+      }
+      let disk = try! await model.store.reload()
+      check(
+        disk.all.count == 10000 + loops && disk.count == loops
+          && disk.all.filter { $0.title.hasPrefix("验收修改第") }.count == loops, "写入回读")
+      try? await Task.sleep(for: .seconds(3))
+      sample("post_idle")
+      try! finish()
+    }
+  }
+#endif

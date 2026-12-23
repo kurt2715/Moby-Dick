@@ -1,8 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+private final class SaveLock{var active=false}
 struct Editor:View{
- @EnvironmentObject var m:Model
+ @State private var saving=SaveLock()
+ @Environment(Model.self) var m
  @State var b:Book
  @State var working=false
  @State var message=""
@@ -16,9 +18,9 @@ struct Editor:View{
  }
  var body:some View{
     VStack(alignment:.leading){
-        HStack{Text("图书资料").font(.title2.bold());Spacer();Button("取消"){m.edit=nil}.keyboardShortcut(.cancelAction);Button("保存"){save()}.keyboardShortcut(.defaultAction).disabled(working)}
+        HStack{Text("图书资料").font(.title2.bold());Spacer();Button("取消"){if !saving.active{m.edit=nil}}.keyboardShortcut(.cancelAction);Button("保存"){save()}.keyboardShortcut(.defaultAction).disabled(working)}
         if !message.isEmpty{Text(message).foregroundStyle(.secondary)}
-        Form{
+        ScrollView{Form{
             Section("封面与书目"){
                 HStack{
                     Jacket(title:b.title,sources:b.sources,width:100)
@@ -53,8 +55,11 @@ struct Editor:View{
                 TextField("说明",text:field("description"),axis:.vertical).lineLimit(3...20)
             }
             if b["status"]=="library"{transactions}
-        }.formStyle(.grouped).disabled(working)
-    }.padding(20).frame(width:710,height:655).interactiveDismissDisabled()
+        }.formStyle(.columns).padding(.horizontal,4)}.disabled(working)
+    }.padding(20).frame(width:710).frame(maxHeight:655)
+    #if UI_ACCEPTANCE
+    .onAppear{Acceptance.shared.saveDraft = {save()}}
+    #endif
  }
  var transactions:some View{
     Section("流转记录 · 按册填写"){
@@ -110,7 +115,8 @@ struct Editor:View{
     }catch{message=error.localizedDescription}}
  }
  func save(){
-    let old=m.snapshot.all.first{$0.id==b.id}
+    var b=self.b
+    let old=b.token.isEmpty && b.rev==0 ? nil : m.snapshot.all.first{$0.id==b.id}
     guard !b["title"].isEmpty || isbn13(b["isbn"]) != nil else{message="请填写书名或有效 ISBN";return}
     if old?["isbn"] != b["isbn"] && !b["isbn"].isEmpty {
         guard let isbn=isbn13(b["isbn"]) else{message="请核对 ISBN";return}
@@ -124,19 +130,37 @@ struct Editor:View{
         if n<=0 || (n%b.volumes != 0 && !(i<previous.count && previous[i]["count"] as? Int==n && old?.volumes==b.volumes)){message="请按整套册数填写";return}
     }
     if b.entered==0 && old==nil || (old?.count ?? 0)<b.count {b.raw["entered"]=nowMS()}
-    working=true
+    guard !saving.active else{return}
+    saving.active=true
     let value=b
     Task{
+        defer{saving.active=false}
+        let progress=Task{
+            try? await Task.sleep(for:.milliseconds(80))
+            if !Task.isCancelled && saving.active{working=true}
+        }
+        defer{progress.cancel()}
         do{
-            try await m.store.save([value]);await m.reload()
-            m.edit=nil;m.page=value["status"];m.detail=value.id
+            m.snapshot=try await m.store.saveDraft(value)
+            #if UI_ACCEPTANCE
+            Acceptance.shared.committed()
+            #endif
+            if m.page != value["status"]{m.page=value["status"]}
+            m.detail=value.id
+            m.deferCatalogRefresh()
+            m.edit=nil
+            // Commit the updated detail immediately after the successful transaction.
+            if let window=NSApp.keyWindow {
+                window.contentView?.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+            }
             m.online()
         }catch{message=error.localizedDescription;working=false}
     }
  }
 }
 struct SettingsPanel:View{
- @EnvironmentObject var m:Model
+ @Environment(Model.self) var m
  @AppStorage("mode") var mode="跟随系统"
  @State var update=""
  var body:some View{
