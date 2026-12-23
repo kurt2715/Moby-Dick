@@ -212,6 +212,19 @@
         model.detail=item.id
         await presented("book/"+item.title)
         await preview("detail")
+        for (name,n,volumes) in [("single",1,1),("former",0,1),("set",6,3)]{
+          var draft=Book()
+          draft["title"]="库存测试 "+name
+          draft.raw["volumes"]=volumes
+          draft.trades=[trade(max(1,n))]
+          if n==0{var sold=trade(1);sold["kind"]="卖出";draft.trades.append(sold)}
+          model.commit([draft])
+          await wait{model.snapshot.all.contains{$0.id==draft.id && $0.count==n}}
+          model.detail=draft.id
+          await presented("book/"+draft.title)
+          await preview(name)
+        }
+        model.detail=item.id
         model.edit=item
         await preview("edit")
         exit(0)

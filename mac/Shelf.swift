@@ -259,6 +259,41 @@ struct Shelf:View{
  }
 
 }
+private struct StockBadge:View{
+    let book:Book
+    @Environment(\.colorScheme) private var scheme
+    var body:some View{
+        let count=book.count
+        let available=count>0
+        let dark=scheme == .dark
+        let sets=book.volumes>1 && available && count % book.volumes==0
+        let unit=sets ? "套" : book.volumes>1 ? "册":"本"
+        let number=sets ? count/book.volumes:count
+        let former=count==0 && book.trades.contains{["买入","受赠"].contains($0["kind"] as? String ?? "") && ($0["count"] as? Int ?? 0)>0}
+        let note=sets ? "共 \(count) 册" : former ? "曾经拥有" : count<0 ? "请核对记录" : ""
+        let deep=available ? Color(red:0.02,green:0.32,blue:0.33):Color(red:0.53,green:0.26,blue:0.06)
+        let pale=available ? Color(red:0.59,green:0.95,blue:0.86):Color(red:1,green:0.83,blue:0.56)
+        HStack(spacing:10){
+            Image(systemName:"books.vertical.fill").font(.title2)
+                .foregroundStyle(dark ? deep:pale)
+            VStack(spacing:1){
+                HStack(alignment:.firstTextBaseline,spacing:6){
+                    Text("现存")
+                    Text(String(number)).font(.system(size:29,weight:.bold,design:.rounded)).monospacedDigit()
+                    Text(unit)
+                }.font(.system(size:14,weight:.semibold))
+                if !note.isEmpty{Text(note).font(.callout.weight(.medium))}
+            }
+        }
+        .foregroundStyle(dark ? deep:Color.white)
+        .padding(.horizontal,15).padding(.vertical,7)
+        .background(dark ? pale:deep,in:RoundedRectangle(cornerRadius:13,style:.continuous))
+        .fixedSize()
+        .accessibilityElement(children:.ignore)
+        .accessibilityLabel("现存 \(number) \(unit) "+note)
+    }
+}
+
 struct Details:View{
  @Environment(Model.self) var m
  let book:Book
@@ -277,14 +312,8 @@ struct Details:View{
           VStack(alignment:.leading,spacing:18){
         HStack(spacing:12){
             Text(book.title).font(.title.bold()).lineLimit(2).multilineTextAlignment(.leading).help(book.title)
-            if m.page=="library"{
-                Text(book.stock).font(.callout.weight(.semibold)).monospacedDigit()
-                    .foregroundStyle(book.count>0 ? Color.teal : Color.secondary)
-                    .padding(.horizontal,10).padding(.vertical,4)
-                    .background((book.count>0 ? Color.teal : Color.secondary).opacity(0.12),in:Capsule())
-                    .fixedSize()
-            }
-            Spacer()
+            Spacer(minLength:0)
+            if m.page=="library"{StockBadge(book:book)}
         }
         HStack(alignment:.top,spacing:36){
             Jacket(title:book.title,sources:book.sources,width:185,status:m.page=="library" && states.contains(book["state"]) ? book["state"]:"")

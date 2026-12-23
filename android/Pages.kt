@@ -16,6 +16,60 @@ private fun tradeField(kind:String)=when(kind){
  else->null
 }
 
+private fun Shelf.stockBadge(book:J):View{
+ val count=book.stock()
+ val volumes=book.optInt("volumes",1)
+ val sets=volumes>1 && count>0 && count%volumes==0
+ val number=if(sets)count/volumes else count
+ val unit=if(sets)"套" else if(volumes>1)"册" else "本"
+ val former=count==0 && book.trades().rows().any{it.s("kind") in listOf("买入","受赠") && it.optInt("count")>0}
+ val note=when{
+  sets->"共 $count 册"
+  former->"曾经拥有"
+  count<0->"请核对记录"
+  else->""
+ }
+ val deep=android.graphics.Color.parseColor(if(count>0)"#055254" else "#87420F")
+ val pale=android.graphics.Color.parseColor(if(count>0)"#96F2DB" else "#FFD48F")
+ val textInk=if(dark)deep else android.graphics.Color.WHITE
+ fun textPart(value:String,size:Int)=label(value,size,true).apply{
+  setTextColor(textInk)
+  setPadding(0,0,0,0)
+  includeFontPadding=false
+  isSingleLine=true
+ }
+ return box(true).apply{
+  background=round(if(dark)pale else deep).apply{cornerRadius=dp(13).toFloat()}
+  setPadding(dp(12),dp(7),dp(12),dp(7))
+  contentDescription="现存 $number $unit $note"
+  importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
+  add(object:View(this@stockBadge){
+   private val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply{
+    color=if(dark)deep else pale
+   }
+   override fun onDraw(canvas:android.graphics.Canvas){
+    canvas.scale(width/22f,height/22f)
+    canvas.drawRoundRect(1f,4f,6f,20f,1f,1f,paint)
+    canvas.drawRoundRect(7.5f,1f,12f,20f,1f,1f,paint)
+    canvas.rotate(-12f,19f,20f)
+    canvas.drawRoundRect(16.5f,5f,21f,20f,1f,1f,paint)
+   }
+  },20,20)
+  add(Space(this@stockBadge),8,1)
+  add(box().apply{
+   gravity=Gravity.CENTER_HORIZONTAL
+   add(box(true).apply{
+    add(textPart("现存",13),-2)
+    add(Space(this@stockBadge),5,1)
+    add(textPart(number.toString(),if(number>999)20 else 26),-2)
+    add(Space(this@stockBadge),5,1)
+    add(textPart(unit,13),-2)
+   },-2)
+   if(note.isNotEmpty())add(textPart(note,12),-2)
+  },-2)
+ }
+}
+
 fun Shelf.detail(j:J){
  nested=true
  val panel=startPage()
@@ -34,13 +88,7 @@ fun Shelf.detail(j:J){
    gravity=Gravity.CENTER_VERTICAL
    setPadding(0,dp(6),0,dp(16))
   add(label(j.s("title").ifBlank{"书名待补全"},21,true).apply{setPadding(0,0,dp(8),0)},0,-2,1f)
-  if(status=="library"){
-   add(label("现存 "+j.unit(),12,true).apply{
-    setTextColor(if(j.stock()>0)accent else ink)
-    setPadding(dp(9),dp(4),dp(9),dp(4))
-    background=round(card).apply{cornerRadius=dp(20).toFloat()}
-   },-2)
-  }
+   if(status=="library")add(stockBadge(j),-2)
   })
   add(box(true).apply{
    add(FrameLayout(this@detail).apply{
