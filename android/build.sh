@@ -1,13 +1,17 @@
 #!/bin/bash
 set -eu
 source env.sh
-mkdir -p build
+mkdir -p build .tools/whale
+zx=.tools/whale/zxing.jar
+[[ -f $zx ]] || curl -fsSL https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar -o "$zx"
+echo "8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82  $zx" | shasum -a 256 -c -
 lib=.tools/gradle-8.11.1/lib
 std=$lib/kotlin-stdlib-2.0.20.jar
 api=$ANDROID_HOME/platforms/android-35/android.jar
-java -cp "$lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-reflect -no-stdlib -cp "$api:$std" android/Shelf.kt -d build/app.jar
-d8 --release --min-api 28 --lib "$api" --output build build/app.jar "$std"
-aapt2 link -I "$api" --manifest android/AndroidManifest.xml -A shared -o build/raw.apk
+java -cp "$lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-reflect -no-stdlib -cp "$api:$std:$zx" android/*.kt -d build/app.jar
+d8 --release --min-api 28 --lib "$api" --output build build/app.jar "$std" "$zx"
+aapt2 compile --dir android/res -o build/icons.zip
+aapt2 link build/icons.zip -I "$api" --manifest android/AndroidManifest.xml -A shared -o build/raw.apk
 (cd build && zip -q raw.apk classes.dex)
 zipalign -f 4 build/raw.apk build/aligned.apk
 key=.tools/debug.keystore

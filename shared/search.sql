@@ -20,4 +20,4 @@ SELECT route,id,title,author FROM plan LEFT JOIN books ON
  AND (NOT (instr(q,'未读') OR instr(q,'没读')) OR unread=1)
  ELSE q='' OR instr(title,q) OR instr(author,q) OR instr(isbn,q) OR instr(aliases,lower(q))
  END
-LIMIT 80
+ORDER BY entered_at DESC, id ASC LIMIT 80

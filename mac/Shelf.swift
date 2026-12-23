@@ -1,0 +1,208 @@
+import SwiftUI
+import Vision
+
+struct Shelf:View{
+ @EnvironmentObject var m:Model
+ @Environment(\.scenePhase) var phase
+ @AppStorage("mode") var mode="跟随系统"
+ @AppStorage("grid") var grid=true
+ @State private var code=""
+ @State private var change=""
+ @FocusState private var focused:Bool
+ var body:some View{
+    NavigationSplitView{
+      VStack(alignment:.leading){
+        HStack{
+            Image(nsImage:NSApplication.shared.applicationIconImage).resizable().frame(width:46,height:46).clipShape(RoundedRectangle(cornerRadius:11))
+            VStack(alignment:.leading){Text("白鲸").font(.title.bold());Text("MOBY DICK").font(.caption2).tracking(2)}
+        }.padding()
+        List(selection:Binding<String?>(get:{m.page},set:{if let s=$0{m.page=s;m.detail=nil}})){
+            Section("图书馆"){
+                ForEach(["library","wish","pending","trash"],id:\.self){k in
+                    Label(pages[k]!,systemImage:symbols[k]!).tag(k)
+                }
+            }
+            Section("系统"){Label("设置",systemImage:"gearshape").tag("settings")}
+        }.listStyle(.sidebar)
+        Text(m.info).font(.caption).foregroundStyle(.secondary).padding()
+      }.navigationSplitViewColumnWidth(min:160,ideal:190,max:230)
+    }detail:{
+      VStack(spacing:0){
+         if m.page != "settings"{
+            HStack{
+                TextField("书名、作者、ISBN 或自然语言",text:$m.query)
+                    .textFieldStyle(.roundedBorder).controlSize(.large).focused($focused)
+                    .onSubmit{m.detail=nil;m.ask()}
+                Button{m.detail=nil;m.ask(true)}label:{Label("智能查询",systemImage:"sparkles")}.disabled(m.checking)
+                Menu("识别入库"){
+                    Button("录入 ISBN"){m.addCode=true}.keyboardShortcut("i")
+                    Button("条码图片 · 离线"){m.importImage("barcode")}
+                    Button("封面图片 · 联网"){m.importImage("cover")}
+                    Button("版权页图片 · 联网"){m.importImage("copyright")}
+                }.fixedSize()
+                Button(m.page=="wish" ? "新增想买":"新增图书"){m.edit=Book(m.page=="wish" ? "wish":"library")}
+                    .keyboardShortcut("n").buttonStyle(.borderedProminent)
+            }.padding().disabled(!m.loaded)
+            Divider()
+         }
+         if m.page=="settings"{SettingsPanel()}
+         else if let b=m.current{Details(book:b)}
+         else{catalog}
+      }
+    }
+    .tint(.teal).preferredColorScheme(mode=="深色" ? .dark:mode=="浅色" ? .light:nil)
+    .task{
+        await m.start()
+        while !Task.isCancelled{
+            do{try await Task.sleep(for:.seconds(90))}catch{return}
+            if !m.busy && NSApplication.shared.isActive && m.snapshot.service.ready{m.online()}
+        }
+    }
+    .onChange(of:phase){_,phase in if phase == .active{m.online()}}
+    .sheet(item:$m.edit){book in Editor(b:book).environmentObject(m)}
+    .sheet(isPresented:$m.batch){BatchEdit().environmentObject(m)}
+    .sheet(isPresented:$m.addCode){isbnForm}
+    .alert("白鲸",isPresented:Binding(get:{!m.error.isEmpty},set:{if !$0{m.error=""}})){Button("知道了"){m.error=""}}message:{Text(m.error)}
+    .confirmationDialog("本机已有此 ISBN",isPresented:Binding(get:{m.duplicate != nil},set:{if !$0{m.duplicate=nil}}),presenting:m.duplicate){b in
+       Button("查看已有图书"){m.page=b["status"];m.detail=b.id}
+       Button("增加一份并编辑入库记录"){m.edit=m.addCopy(b)}
+       Button("跳过",role:.cancel){}
+    }message:{b in Text(b.title+" · "+b.stock+"，默认跳过")}
+    .background(Button("搜索"){focused=true}.keyboardShortcut("f").hidden())
+ }
+ var isbnForm:some View{
+    VStack(alignment:.leading,spacing:16){
+        Text("ISBN 入库").font(.title2.bold())
+        TextField("输入条形码或粘贴 ISBN",text:$code)
+        Text("暂存至待确认，联网后自动查询资料。").foregroundStyle(.secondary)
+        HStack{Button("取消"){m.addCode=false};Spacer();Button("查重并暂存"){m.addCode=false;m.scan(code);code=""}.keyboardShortcut(.defaultAction).disabled(isbn13(code)==nil)}
+    }.padding(28).frame(width:420)
+ }
+ var catalog:some View{
+    VStack(alignment:.leading,spacing:14){
+       HStack{
+          Text(m.page=="library" ? "我的藏书":pages[m.page]!).font(.title.bold())
+          Text("\(m.shown.count) 条").foregroundStyle(.secondary)
+          if m.page=="library"{Text("现存 \(m.amount) 册").foregroundStyle(.secondary)}
+          Spacer()
+          if m.page=="library"{
+             Button(m.selecting ? "结束选择":"选择"){m.selected=[];m.selecting.toggle()}
+          }
+          Button(m.newest ? "入库时间 ↓":"入库时间 ↑"){m.newest.toggle()}
+          Picker("",selection:$grid){Image(systemName:"square.grid.2x2").tag(true);Image(systemName:"list.bullet").tag(false)}.pickerStyle(.segmented).frame(width:85)
+       }
+       if m.page=="library"{
+          Picker("",selection:$m.filter){ForEach(["全部","现存","曾经拥有","多册"]+states,id:\.self){Text($0)}}.pickerStyle(.segmented).labelsHidden()
+       }
+       if !m.aiText.isEmpty{Text(m.aiText).textSelection(.enabled).lineLimit(8).padding().background(.teal.opacity(0.08),in:RoundedRectangle(cornerRadius:10))}
+       if m.page=="library" && m.selecting{
+          HStack{
+            Button("选择当前结果"){m.selected=Set(m.shown.map(\.id))}
+            Button("取消选择"){m.selected=[]}
+            Spacer()
+            Button("批量编辑"){m.batch=true}.disabled(m.selected.isEmpty)
+          }
+       }
+       if m.page=="pending"{
+          HStack{
+            Button("选择已补全"){m.selected=Set(m.shown.filter{!$0["title"].isEmpty}.map(\.id))}
+            Button("取消选择"){m.selected=[]}
+            Spacer()
+            Button("确认所选入库"){m.confirm()}.disabled(m.selected.isEmpty).buttonStyle(.borderedProminent)
+          }
+       }
+       if m.shown.isEmpty{ContentUnavailableView(m.loaded ? "没有匹配的图书":"正在读取本地书库",systemImage:"books.vertical")}
+       else{
+        ScrollView{
+         LazyVGrid(columns:grid && !m.selecting && m.page != "pending" ? [GridItem(.adaptive(minimum:158),spacing:12)] : [GridItem(.flexible())],spacing:18){
+             ForEach(m.shown){b in
+                if grid && !m.selecting && m.page != "pending"{tile(b)}
+                else{line(b)}
+             }
+         }.padding(.vertical,8)
+        }.id(m.page+String(grid))
+       }
+    }.padding(22)
+ }
+ func tile(_ b:Book)->some View{
+    Button{m.detail=b.id}label:{
+        VStack(alignment:.leading,spacing:5){
+            Jacket(title:b.title,sources:b.sources,width:136).padding(.bottom,5)
+            Text(b.title).font(.headline)
+            Text(b["author"]).foregroundStyle(.secondary)
+            if m.page=="wish"{credits(b)}
+            else{Text(b.stock).foregroundStyle(.teal)}
+            Text(b["isbn"]).font(.caption).foregroundStyle(.secondary)
+        }.lineLimit(1).frame(width:142,alignment:.leading)
+    }.buttonStyle(.plain)
+ }
+ func credits(_ b:Book)->some View{
+    VStack(alignment:.leading){Text("译者  "+(b["translator"].isEmpty ? "待核对":b["translator"]));Text("出版社  "+(b["publisher"].isEmpty ? "待核对":b["publisher"]))}.font(.caption)
+ }
+ func line(_ b:Book)->some View{
+    HStack{
+        if m.page=="pending" || m.selecting{Toggle("",isOn:Binding(get:{m.selected.contains(b.id)},set:{yes in if yes{m.selected.insert(b.id)}else{m.selected.remove(b.id)}})).labelsHidden()}
+        Button{m.detail=b.id}label:{
+            HStack(spacing:16){
+                Jacket(title:b.title,sources:b.sources,width:49)
+                VStack(alignment:.leading){Text(b.title).font(.headline);Text(b["isbn"]).foregroundStyle(.secondary)}.frame(maxWidth:.infinity,alignment:.leading)
+                Text(b["author"]).frame(width:125)
+                if m.page=="wish" || m.page=="pending"{credits(b).frame(width:162,alignment:.leading)}
+                else{Text(b["state"]);Text(b.stock).foregroundStyle(.teal).frame(width:118)}
+            }.lineLimit(2).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        if m.page=="pending"{
+           Button("编辑"){m.edit=b}
+           Button("移除"){m.remove(b)}
+        }
+    }.frame(maxWidth:.infinity).padding(.horizontal,6)
+ }
+}
+struct Details:View{
+ @EnvironmentObject var m:Model
+ let book:Book
+ var body:some View{
+    ScrollView{
+      VStack(alignment:.leading,spacing:18){
+        HStack{
+            Button{m.detail=nil}label:{Label("返回",systemImage:"chevron.left")}
+            Text(book.title).font(.title.bold())
+            Spacer()
+            if m.page=="pending" || m.page=="wish"{Button("确认入库"){m.edit=m.addCopy(book)}}
+            Button(m.page=="trash" ? "恢复":"移至回收站"){m.remove(book)}
+            if m.page != "trash"{Button("编辑"){m.edit=book}.buttonStyle(.borderedProminent).keyboardShortcut("e")}
+        }
+        HStack(alignment:.top,spacing:30){
+            Jacket(title:book.title,sources:book.sources,width:185,status:m.page=="library" ? book["state"]:"")
+            VStack(alignment:.leading,spacing:10){
+                if m.page=="library"{Text(book.stock).font(.title2.bold()).foregroundStyle(.teal).padding(10).frame(maxWidth:.infinity,alignment:.leading).background(.teal.opacity(0.09),in:RoundedRectangle(cornerRadius:10))}
+                ForEach(columns,id:\.0){k,label in field(label,book[k])}
+                if book.volumes>1{field("分册","每套 \(book.volumes) 册")}
+                if !book["included"].isEmpty{field("附带书",book["included"])}
+                if let url=secureURL(book["douban"]){Link("豆瓣条目 ↗",destination:url)}
+            }.textSelection(.enabled)
+        }.padding(.top,12)
+        if !book["category"].isEmpty || !book["tags"].isEmpty{Text(book["category"]+"   "+book["tags"]).foregroundStyle(.secondary)}
+        if !book["description"].trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{Text("说明").font(.headline);Text(book["description"]).textSelection(.enabled)}
+        if !book.trades.isEmpty{
+            Divider()
+            Text("流转记录").font(.headline)
+            ForEach(book.trades.indices.reversed(),id:\.self){i in
+                let t=book.trades[i]
+                let count=t["count"] as? Int ?? 1
+                HStack{
+                    Text(t["date"] as? String ?? "").frame(width:115,alignment:.leading)
+                    Text(t["kind"] as? String ?? "")
+                    Text(book.volumes>1 && count%book.volumes==0 ? "\(count/book.volumes) 套（\(count) 册）":"\(count) 册")
+                    Text(t["platform"] as? String ?? "")
+                    Text(t["party"] as? String ?? "")
+                }
+            }
+        }
+      }.padding(28).frame(maxWidth:920)
+    }
+ }
+ func field(_ label:String,_ value:String)->some View{
+    HStack(alignment:.top){Text(label).foregroundStyle(.secondary).frame(width:78,alignment:.leading);Text(value.isEmpty ? "待核对":value)}
+ }
+}

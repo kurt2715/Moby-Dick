@@ -1,79 +1,171 @@
 import SwiftUI
-import SQLite3
+import Network
 
-struct ResultSet: Sendable {
-    var route = ""
-    var items = [String]()
-}
-actor Library {
-    private var db: OpaquePointer?
-    func sql(_ file: String) throws -> String {
-        guard let url = Bundle.main.url(forResource:file,withExtension:"sql") else { throw CocoaError(.fileNoSuchFile) }
-        return try String(contentsOf:url,encoding:.utf8)
-    }
-    func search(_ query:String) throws -> ResultSet {
-        if db == nil {
-            guard sqlite3_open(":memory:", &db)==SQLITE_OK else { throw CocoaError(.fileReadUnknown) }
-            for name in ["schema","seed","bench"] {
-                guard sqlite3_exec(db,try sql(name),nil,nil,nil)==SQLITE_OK else { throw CocoaError(.fileReadCorruptFile) }
+let pages=["library":"藏书","wish":"想买","pending":"待确认","trash":"回收站","settings":"设置"]
+let symbols=["library":"books.vertical","wish":"heart","pending":"tray","trash":"trash","settings":"gearshape"]
+let states=["未读","在读","已读","暂停","弃读"]
+let directions=["买入","受赠","卖出","赠出","遗失","丢弃"]
+let columns=[("author","作者"),("country","国家"),("translator","译者"),("publisher","出版社"),("published","出版日期"),("isbn","ISBN")]
+let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签"),("included","附带书")]
+@MainActor final class Model: ObservableObject {
+ let store=Store()
+ let monitor=NWPathMonitor()
+ @Published var snapshot=Snapshot(all:[],service:Service(),count:0,conflicts:[:])
+ @Published var page="library" {didSet{if page != oldValue{detail=nil;query="";filter="全部";selected=[];selecting=false;aiText="";refresh()}}}
+ @Published var detail:String?
+ @Published var edit:Book?
+ @Published var filter="全部"{didSet{refresh()}}
+ @Published var query=""{didSet{aiText="";refresh()}}
+ @Published var newest=true{didSet{refresh()}}
+ @Published var shown=[Book]()
+ @Published var amount=0
+ private var again=false
+ private var nextRetry=Date.distantPast
+ @Published var selected=Set<String>()
+ @Published var info="正在打开书库"
+ @Published var aiText=""
+ @Published var error=""
+ @Published var busy=false
+ @Published var loaded=false
+ @Published var endpoint=""
+ @Published var secret=""
+ @Published var duplicate:Book?
+ @Published var addCode=false
+ @Published var batch=false
+ @Published var selecting=false
+ @Published var checking=false
+ var generation=0
+ var started=false
+ var pendingTasks=Set<String>()
+ var current:Book?{snapshot.all.first{$0.id==detail}}
+ func refresh(){
+    generation+=1
+    aiText=""
+    let id=generation,list=snapshot.all,section=page,f=filter,down=newest
+    let text=query.trimmingCharacters(in:.whitespacesAndNewlines)
+    if section=="settings"{return}
+    Task{
+        let result=await Task.detached(priority:.userInitiated){()->([Book],Int) in
+            let plan=SearchPlan(text)
+            var result=list.filter{b in
+                guard b["status"]==section else{return false}
+                switch f{
+                case "现存":if b.count<=0{return false}
+                case "曾经拥有":if b.count != 0 || b.trades.isEmpty{return false}
+                case "多册":if b.volumes<=1{return false}
+                case "全部":break
+                default:if b["state"] != f{return false}
+                }
+                return plan.test(b)
             }
+            if !down{result.reverse()}
+            return (result,result.reduce(0){$0+$1.count})
+        }.value
+        if generation==id{shown=result.0;amount=result.1}
+    }
+ }
+ func start()async{
+    guard !started else{return};started=true
+    await reload()
+    endpoint=snapshot.service.endpoint;secret=snapshot.service.secret
+    monitor.pathUpdateHandler={ [weak self] path in if path.status == .satisfied{Task{@MainActor in self?.online()}} }
+    monitor.start(queue:DispatchQueue(label:"whale.network"))
+ }
+ func reload()async{
+    do{
+        snapshot=try await store.reload()
+        await Images.shared.configure(snapshot.service)
+        loaded=true
+        info=snapshot.service.ready ? "本机已就绪" : "本机模式"
+        refresh()
+    }catch{self.error=error.localizedDescription}
+ }
+ func online(){
+    guard loaded,snapshot.service.ready else{return}
+    if busy{again=true;return}
+    busy=true;info="正在同步…"
+    Task{
+        defer{
+            busy=false
+            if again{again=false;online()}
         }
-        var stmt:OpaquePointer?
-        guard sqlite3_prepare_v2(db,try sql("search"),-1,&stmt,nil)==SQLITE_OK else { throw CocoaError(.fileReadUnknown) }
-        defer { sqlite3_finalize(stmt) }
-        _ = query.withCString { sqlite3_bind_text(stmt,1,$0,-1,unsafeBitCast(-1,to:sqlite3_destructor_type.self)) }
-        sqlite3_bind_int(stmt,2,Int32(Calendar.current.component(.year,from:Date())))
-        var result=ResultSet()
-        func field(_ n:Int32) -> String { String(cString:sqlite3_column_text(stmt,n)) }
-        while true {
-            try Task.checkCancellation()
-            let code=sqlite3_step(stmt)
-            if code==SQLITE_DONE { return result }
-            guard code==SQLITE_ROW else { throw CocoaError(.fileReadUnknown) }
-            result.route=field(0)
-            if sqlite3_column_type(stmt,1) != SQLITE_NULL { result.items.append(field(2)+"    ·    "+field(3)) }
+        do{
+            try await store.sync(snapshot.service)
+            await reload()
+            info=snapshot.count>0 ? "待上传 \(snapshot.count) 条":snapshot.conflicts.isEmpty ? "已同步 · "+Date.now.formatted(date:.omitted,time:.shortened) : "请处理同步冲突"
+        }catch{info="同步待重试 · "+error.localizedDescription}
+        for var b in snapshot.all where ["pending","library"].contains(b["status"]) && b["title"].isEmpty && !b["isbn"].isEmpty{
+           if edit?.id==b.id{continue}
+           do{
+              b=try await snapshot.service.match(b)
+              guard !b["title"].isEmpty,edit?.id != b.id else{continue}
+              try await store.save([b]);await reload();again=true
+           }catch{info="待补全 · "+error.localizedDescription;break}
         }
     }
+ }
+ func commit(_ records:[Book],completion:@escaping ()->Void={}){
+    Task{
+        do{
+            try await store.save(records)
+            await reload();completion()
+            try? await Task.sleep(for:.seconds(1));online()
+        }catch{self.error=error.localizedDescription}
+    }
+ }
+ func scan(_ raw:String){
+    guard let code=isbn13(raw) else{error="ISBN 校验失败";return}
+    let duplicates=snapshot.all.filter{isbn13($0["isbn"])==code && $0["status"] != "trash"}
+    if duplicates.count>1{page="library";query=code;detail=nil;info="同 ISBN 有多条记录，请先选择对应分册";return}
+    if let existing=duplicates.first{
+        if existing["status"]=="pending"{page="pending";info="此 ISBN 已暂存"}
+        else{duplicate=existing}
+        return
+    }
+    var b=Book("pending");b["isbn"]=code;b.raw["entered"]=nowMS()
+    commit([b]){self.page="pending";self.info="已暂存 · 等待确认"}
+ }
+ func addCopy(_ book:Book)->Book{
+    var b=book;b["status"]="library";b.trades.append(trade(b.volumes));b.raw["entered"]=nowMS();return b
+ }
+ func confirm(){
+    let items=shown.filter{selected.contains($0.id)}.map(addCopy)
+    if !items.isEmpty{commit(items){self.selected=[]}}
+ }
+ func remove(_ book:Book){
+    var b=book
+    if b["status"]=="trash"{b["status"]=b["former"].isEmpty ? "library":b["former"]}
+    else{b["former"]=b["status"];b["status"]="trash"}
+    commit([b]){self.detail=nil}
+ }
+ func ask(_ force:Bool=false){
+    let q=query.trimmingCharacters(in:.whitespacesAndNewlines)
+    guard !q.isEmpty else{return}
+    let list=snapshot.all.filter{$0["status"]==page}
+    if !force && (isbn13(q) != nil || list.contains(where:{$0.title==q || $0["author"]==q}) || !["推荐","哪些","关于","帮我","适合","为什么","类似"].contains(where:{q.contains($0)})){return}
+    guard snapshot.service.ready else{aiText="未连接智能服务，已显示本地结果";return}
+    let key=generation
+    aiText="正在分析…"
+    Task{
+       defer{checking=false}
+       checking=true
+       do{
+          let candidates=Array((shown.isEmpty ? list : shown).prefix(30))
+          let result=try await snapshot.service.request("ai",["query":q,"task":q.contains("推荐") ? "recommend":"search","books":candidates.map(\.raw)])
+          guard key==generation else{return}
+          let ids=Set(result["ids"] as? [String] ?? []),keywords=result["keywords"] as? [String] ?? []
+          let extra=list.filter{b in ids.contains(b.id) || keywords.contains{!$0.isEmpty && b.aliases.contains($0.lowercased())}}
+          let known=Set(shown.map(\.id))
+          shown.append(contentsOf:extra.filter{!known.contains($0.id)});amount=shown.reduce(0){$0+$1.count}
+          aiText=(result["answer"] as? String ?? "查询完成")+" · 提供给 AI 的候选书目 \(candidates.count) 本"
+       }catch{if key==generation{aiText="AI 暂不可用 · "+error.localizedDescription}}
+    }
+ }
 }
-struct Shelf: View {
-    @State private var query=""
-    @State private var result=ResultSet()
-    @State private var status=""
-    @State private var latest=Latest()
-    @State private var library=Library()
-    func run(_ q:String,submit:Bool=false) {
-        status=""
-        let db=library
-        latest.submit({ try await db.search(q) }) { outcome in
-            switch outcome {
-            case .success(let hits):
-                result=hits
-                if hits.route=="enhance" {
-                    status=submit ? "已识别复杂查询 · Gemini 尚未连接" : "按回车尝试智能查询"
-                } else { status=hits.route=="filter" ? "本地条件查询" : "本地搜索" }
-            case .failure: status="本地查询失败"
-            }
-        }
-    }
-    var body: some View {
-        VStack(alignment:.leading,spacing:16) {
-            HStack {
-                Image(systemName:"water.waves").foregroundStyle(.teal)
-                Text("白鲸").font(.title.bold())
-                Text("MOBY DICK").tracking(2).foregroundStyle(.secondary)
-                Spacer()
-                Text("离线实验库 · 10,000 册").foregroundStyle(.secondary)
-            }
-            TextField("搜索书名、作者、ISBN，或输入「去年京东买的未读书」",text:$query)
-                .textFieldStyle(.roundedBorder).controlSize(.large)
-                .onChange(of:query) { _,q in run(q) }.onSubmit { run(query,submit:true) }
-            Text(status+"  ·  显示前 80 条以内").foregroundStyle(.secondary)
-            List(result.items.indices,id:\.self) { i in
-                Label(result.items[i],systemImage:"book.closed").padding(.vertical,5)
-            }.overlay { if result.items.isEmpty { Text("没有本地匹配").foregroundStyle(.secondary) } }
-        }.padding(24).frame(minWidth:620,minHeight:460).onAppear { run(query) }
-    }
-}
-@main struct Whale: App {
-    var body: some Scene { WindowGroup("白鲸 · Moby Dick") { Shelf() } }
+@main struct Whale:App{
+ @StateObject var model=Model()
+ var body:some Scene{
+    Window("白鲸 · Moby Dick",id:"main"){Shelf().environmentObject(model).frame(minWidth:860,minHeight:600)}
+       .defaultSize(width:1180,height:780)
+ }
 }

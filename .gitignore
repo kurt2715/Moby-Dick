@@ -3,3 +3,11 @@ build/
 *.keystore
 *.db*
 .DS_Store
+*.sqlite*
+*.env
+.env*
+.clasp*
+service.json
+source-*.json
+*.apk
+*.jks

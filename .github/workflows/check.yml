@@ -1,4 +1,4 @@
-name: Search prototype
+name: Native client regression
 on: [push, pull_request]
 permissions:
   contents: read
@@ -10,3 +10,5 @@ jobs:
       - run: python3 tests/search.py
       - run: bash mac/build.sh
       - run: swiftc mac/Latest.swift tests/Race.swift -o build/race && build/race
+      - run: bash mac/tests/transactions.sh
+      - run: bash mac/tests/bench.sh

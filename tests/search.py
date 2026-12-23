@@ -24,3 +24,7 @@ for q in ('三体','测试图书9999','去年京东买的未读书','关于孤�
     p95=sorted(times)[94]
     print(q, 'SQL p95 %.2f ms'%p95)
     assert p95<=50
+
+# Backdated purchases added today should appear first.
+db.execute("INSERT INTO books(id,title,author,isbn,acquired,entered_at) VALUES(10001,'新入库','作者','','1990',9999999999)")
+assert search('')[0][1]==10001

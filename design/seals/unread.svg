@@ -1,0 +1,11 @@
+<svg viewBox="0 0 72 68" xmlns="http://www.w3.org/2000/svg" aria-label="未读" width="72" height="68" fill="none" stroke-linejoin="round" stroke-linecap="round">
+ <g transform="rotate(0 33 32)">
+ <g stroke="#fffdf5" stroke-width="5"><path d="M20 11h6l-6 6h6 M30 3h7l-7 7h7"></path></g><g stroke="#46637d" stroke-width="2.6"><path d="M20 11h6l-6 6h6 M30 3h7l-7 7h7"></path></g>
+ <g stroke="#173d50" stroke-width="2.2">
+ <path fill="#fffdf5" fill-opacity=".86" d="M6 33Q6 19 21 19C38 17 41 33 52 32Q57 32 58 27Q50 27 49 18Q57 17 60 23Q63 16 70 17Q70 25 62 28C61 42 44 49 28 48Q6 48 6 33Z"></path>
+ <path d="M9 39Q25 48 43 42Q49 41 54 38Q45 48 27 47Q15 47 9 39" stroke="none" fill="#90d7dd" opacity=".78"></path>
+ <path d="M7 35q4 4 9 0"></path><path d="M18 31q3 4 6 0"></path>
+ <ellipse cx="24" cy="36" rx="3.5" ry="1.8" stroke="none" fill="#f19785"></ellipse>
+ <path d="M33 36q4 8 12 4l-6-5" fill="#e0f4f2" stroke-width="1.8"></path>
+ </g></g>
+ <text x="36" y="64" text-anchor="middle" font-family="PingFang SC, sans-serif" font-size="17" font-weight="800" letter-spacing="1" fill="#46637d" stroke="#fffdf5" stroke-width="4" paint-order="stroke">未读</text></svg>

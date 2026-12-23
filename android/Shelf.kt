@@ -1,75 +1,188 @@
-package local.mobydick.lab
+@file:Suppress("DEPRECATION")
+package local.mobydick.app
 
-import android.app.Activity
-import android.database.sqlite.SQLiteDatabase
-import android.os.Bundle
-import android.view.inputmethod.EditorInfo
+import android.app.*
+import android.content.*
+import android.content.res.Configuration
+import android.graphics.*
+import android.graphics.drawable.GradientDrawable
+import android.os.*
+import android.view.*
 import android.widget.*
-import java.util.concurrent.Executors
-import java.time.Year
+import android.text.*
+import android.util.Base64
+import android.net.*
+import java.util.concurrent.*
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.Locale
 
-class Shelf : Activity() {
-    private val worker = Executors.newSingleThreadExecutor()
-    @Volatile private var generation = 0
-    private val db = lazy {
-        SQLiteDatabase.create(null).apply {
-            for (file in listOf("schema","seed","bench"))
-                sql(file).split(";").filter { it.isNotBlank() }.forEach { execSQL(it) }
-        }
+class Shelf:Activity(){
+ val cloud=Executors.newSingleThreadExecutor()
+ val store by lazy{Store(applicationContext)}
+ private val worker=Executors.newSingleThreadExecutor()
+ val pool=Executors.newFixedThreadPool(2)
+ val busy=AtomicBoolean()
+ val resync=AtomicBoolean()
+ val cache=object:android.util.LruCache<String,Bitmap>(12*1024*1024){override fun sizeOf(k:String,b:Bitmap)=b.byteCount}
+ var page="藏书";var filter="全部";var q="";var list=false;var asc=false;var offset=0
+ var scanner:Scanner?=null
+ var result:((Uri)->Unit)?=null
+ @Volatile var gen=0
+ lateinit var root:LinearLayout
+ val dark get()=resources.configuration.uiMode and 48==32
+ val ink get()=Color.parseColor(if(dark)"#e2eef6" else "#163348")
+ val accent get()=Color.parseColor(if(dark)"#90d8df" else "#116781")
+ val card get()=Color.parseColor(if(dark)"#233947" else "#ecf3f5")
+ fun dp(n:Int)=(resources.displayMetrics.density*n).toInt()
+ fun round(c:Int)=GradientDrawable().apply{setColor(c);cornerRadius=dp(10).toFloat()}
+ fun box(row:Boolean=false)=LinearLayout(this).apply{orientation=if(row)0 else 1;if(row)gravity=Gravity.CENTER_VERTICAL}
+ fun LinearLayout.add(v:View,w:Int=-1,h:Int=-2,weight:Float=0f){addView(v,LinearLayout.LayoutParams(if(w>0)dp(w)else w,if(h>0)dp(h)else h,weight))}
+ fun label(s:String,z:Int=15,b:Boolean=false)=TextView(this).apply{text=s;textSize=z.toFloat();setTextColor(ink);if(b)setTypeface(null,1);setPadding(dp(5),dp(5),dp(5),dp(5))}
+ fun button(s:String,active:Boolean=false,f:()->Unit)=label(s,14,true).apply{gravity=17;setPadding(dp(9),dp(11),dp(9),dp(11));setTextColor(if(active)Color.WHITE else accent);if(active)background=round(Color.rgb(19,92,117));setOnClickListener{f()}}
+ fun field(h:String,v:String="")=EditText(this).apply{hint=h;setText(v);textSize=15f;setTextColor(ink);isSingleLine=true}
+ fun toast(s:String)=runOnUiThread{Toast.makeText(this,s.take(120),Toast.LENGTH_SHORT).show()}
+ fun warn(t:String,m:String,f:()->Unit){AlertDialog.Builder(this).setTitle(t).setMessage(m).setPositiveButton("确认"){_,_->f()}.setNegativeButton("取消",null).show()}
+ fun bg(net:Boolean=false,f:()->Unit){if(isDestroyed)return;(if(net)cloud else worker).execute{try{f()}catch(e:Exception){toast(e.message?:"操作失败")}}}
+ fun scroll(v:View)=ScrollView(this).apply{addView(v)}
+ fun startPage():LinearLayout{
+  scanner?.stop();scanner=null;gen++;root.removeAllViews()
+  val content=box();root.add(content,-1,0,1f)
+  root.add(box(true).apply{for(s in listOf("藏书","想买","扫码","待确认","设置"))add(button(s,page==s){q="";offset=0;filter="全部";page=s;home()},0,48,1f)})
+  return content
+ }
+ val callback=object:ConnectivityManager.NetworkCallback(){override fun onAvailable(n:Network){runOnUiThread{sync()}}}
+ override fun onCreate(state:Bundle?){
+  super.onCreate(state);actionBar?.hide()
+  if(Build.VERSION.SDK_INT>=30){
+   window.setDecorFitsSystemWindows(false)
+   window.insetsController?.setSystemBarsAppearance(if(dark)0 else 24,24)
+  }else if(!dark)window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+  root=box();root.setBackgroundColor(Color.parseColor(if(dark)"#13222d" else "#fcfcfa"))
+  root.setOnApplyWindowInsetsListener{v,i->v.setPadding(dp(11),i.systemWindowInsetTop,dp(11),i.systemWindowInsetBottom+dp(4));i}
+  setContentView(root)
+  home()
+  getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(callback)
+ }
+ override fun onResume(){super.onResume();scanner?.start();sync()}
+ override fun onPause(){scanner?.stop();super.onPause()}
+ override fun onDestroy(){getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback);worker.shutdown();pool.shutdown();cloud.shutdown();super.onDestroy()}
+ var nested=false
+ override fun onBackPressed(){if(nested||page!="藏书"){if(!nested)page="藏书";home()}else super.onBackPressed()}
+ override fun onActivityResult(r:Int,c:Int,d:Intent?){super.onActivityResult(r,c,d);if(c==-1)d?.data?.let{result?.invoke(it)};result=null}
+ override fun onRequestPermissionsResult(r:Int,p:Array<out String>,a:IntArray){if(a.firstOrNull()==0)scanner?.start()else toast("可使用手动输入")}
+ val seenCovers=ConcurrentHashMap.newKeySet<String>()
+ fun cover(j:J,w:Int):ImageView{
+  val v=ImageView(this);v.scaleType=ImageView.ScaleType.FIT_CENTER;v.setImageResource(applicationInfo.icon)
+  val k=j.s("coverKey")
+  if(k.isNotEmpty())pool.execute{
+    runCatching{
+     val key="$k-$w"
+     val b=cache.get(key)?:run{
+      val file=store.file(k)
+      if(!file.exists()&&store.meta("endpoint").isNotBlank()&&seenCovers.add(k))bg(true){
+       runCatching{
+        val data=store.call(J().put("op","coverGet").put("key",k)).getString("base64")
+        store.receive(k,Base64.decode(data,0))
+        val thumb=BitmapFactory.decodeFile(file.path,BitmapFactory.Options().apply{inSampleSize=2})
+        runOnUiThread{v.setImageBitmap(thumb)}
+       }.onFailure{seenCovers.remove(k)}
+      }
+      if(!file.exists())null else BitmapFactory.decodeFile(file.path,BitmapFactory.Options().apply{inSampleSize=if(w<90)4 else 2})?.also{cache.put(key,it)}
+     }
+     if(b!=null)runOnUiThread{v.setImageBitmap(b)}
     }
-    private fun sql(name:String) = assets.open("$name.sql").bufferedReader().use { it.readText() }
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
-        title = "白鲸 · Moby Dick"
-        val input = EditText(this).apply {
-            setSingleLine()
-            hint = "搜索书名、作者或 ISBN"
-            imeOptions = EditorInfo.IME_ACTION_SEARCH
-        }
-        val status = TextView(this)
-        val results = ListView(this)
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(32,24,32,24)
-            addView(input)
-            addView(status)
-            addView(results)
-        })
-        fun search(q:String, submitted:Boolean) {
-            val id = ++generation
-            worker.execute {
-                if (id != generation) return@execute
-                val rows = ArrayList<String>()
-                var mode = ""
-                db.value.rawQuery(sql("search"), arrayOf(q,Year.now().toString())).use { cursor ->
-                    while (cursor.moveToNext()) {
-                        mode = cursor.getString(0)
-                        if (!cursor.isNull(1)) rows.add(cursor.getString(2)+" · "+cursor.getString(3))
-                    }
-                }
-                runOnUiThread {
-                    if (id != generation) return@runOnUiThread
-                    status.text = "万册实验库 · 最多 80 条 · " + when(mode) {
-                        "enhance" -> if(submitted) "Gemini 尚未连接" else "提交以识别复杂查询"
-                        "filter" -> "本地条件查询"
-                        else -> "本地搜索"
-                    }
-                    results.adapter = ArrayAdapter(this,android.R.layout.simple_list_item_1,rows)
-                }
-            }
-        }
-        input.addTextChangedListener(object:android.text.TextWatcher{
-            override fun afterTextChanged(s:android.text.Editable?) = search(s.toString(),false)
-            override fun beforeTextChanged(s:CharSequence?,a:Int,b:Int,c:Int) {}
-            override fun onTextChanged(s:CharSequence?,a:Int,b:Int,c:Int) {}
-        })
-        input.setOnEditorActionListener { _,_,_ -> search(input.text.toString(),true); true }
-        search("",false)
+  }
+  return v
+ }
+ fun home(){
+  nested=false
+  val panel=startPage()
+  panel.add(box(true).apply{
+   add(ImageView(this@Shelf).apply{setImageResource(applicationInfo.icon)},38,38)
+   add(label(if(page=="藏书")"白鲸" else page,22,true),0,-2,1f)
+   add(button("＋ 新增",true){edit(fresh(if(page=="想买")"wish" else "library"),true)},-2)
+  },-1,57)
+  if(page=="扫码"){scan(panel);return}
+  if(page=="设置"){settings(panel);return}
+  val input=field("搜索书名、作者、ISBN 或提问",q)
+  input.imeOptions=3
+  panel.add(input)
+  val bar=box(true);val info=label("",13);bar.add(info,0,-2,1f)
+  val grid=GridView(this);grid.verticalSpacing=dp(10);grid.horizontalSpacing=dp(9)
+  val nav=box(true)
+  var current=emptyList<J>()
+  fun load(ai:Boolean=false){
+   val term=q.trim().lowercase()
+   val id=++gen
+   val target=page;val selected=filter;val skip=offset
+   val order=if(asc)"asc" else "desc"
+   bg{
+    val status=when(target){"想买"->"wish";"待确认"->"pending";"回收站"->"trash";else->"library"}
+    val simple=selected=="全部"&&!Regex("京东|当当|淘宝|今年|去年|未读|没读|受赠|买|卖出|赠出").containsMatchIn(term)
+    val args=if(simple&&term.isNotEmpty())arrayOf(isbn(term)?:term)else emptyArray<String>()
+    val where="(instr(body,'\"status\":\"$status\"')>0 OR instr(body,'\"status\": \"$status\"')>0)"+if(args.isEmpty())"" else " AND instr(search,?)>0"
+    val rows=mutableListOf<J>()
+    var total=0
+    val limit=if(simple)"limit 60 offset $skip" else ""
+    if(simple)total=store.query("select count(*) from books where $where",*args).first().toInt()
+    store.db.rawQuery("select body,search from books where $where order by entered $order,id $limit",args).use{c->
+     while(c.moveToNext()){
+      if(id!=gen)return@bg
+      val j=J(c.getString(0))
+      if(!simple){
+       if(selected!="全部"&&!(when(selected){"现存"->j.stock()>0;"曾经拥有"->j.stock()==0;"多册"->j.optInt("volumes")>1;else->j.s("state")==selected}))continue
+       if(term.isNotEmpty()&&term !in c.getString(1)&&!j.hits(term))continue
+       if(total++ !in skip until skip+60)continue
+      }
+      rows.add(j)
+     }
     }
-    override fun onDestroy() {
-        generation++
-        worker.execute { if (db.isInitialized()) db.value.close() }
-        worker.shutdown()
-        super.onDestroy()
+    runOnUiThread{
+     if(id!=gen||isDestroyed)return@runOnUiThread
+     current=rows
+     info.text="$total 条 · 第 ${skip/60+1} 页"
+     grid.numColumns=if(list||target=="待确认")1 else if(target=="想买")2 else 3
+     grid.adapter=object:BaseAdapter(){
+      override fun getCount()=rows.size
+      override fun getItem(i:Int)=rows[i]
+      override fun getItemId(i:Int)=i.toLong()
+      override fun getView(i:Int,v:View?,p:ViewGroup):View{
+       val j=rows[i];val horizontal=grid.numColumns==1
+       return box(horizontal).apply{
+        add(cover(j,if(horizontal)65 else 100),if(horizontal)65 else -1,if(horizontal)98 else 145)
+        add(box().apply{
+         add(label(j.s("title").ifBlank{"待补全"},14,true).apply{maxLines=2;ellipsize=TextUtils.TruncateAt.END})
+         add(label(j.s("author").ifBlank{"作者待补全"},12).apply{maxLines=1})
+         if(target in listOf("想买","待确认"))add(label("译者："+j.s("translator").ifBlank{"待补全"}+"\n出版社："+j.s("publisher").ifBlank{"待补全"},12))
+         add(label(j.s("isbn"),11))
+         if(target=="藏书")add(label((if(horizontal)j.s("state")+" · " else "")+"现存 "+j.unit(),12).apply{setTextColor(accent)})
+         if(target=="待确认")add(label(if(j.optBoolean("lookup"))"待联网补全" else "点击核对并入库",12))
+        },if(horizontal)0 else -1,-2,if(horizontal)1f else 0f)
+       }
+      }
+     }
+     nav.removeAllViews()
+     if(skip>0)nav.add(button("上一页"){offset-=60;load()},0,-2,1f)
+     if(total>skip+60)nav.add(button("下一页"){offset+=60;load()},0,-2,1f)
+     if(target=="待确认"&&rows.isNotEmpty())nav.add(button("本页全部入库"){warn("确认入库","将本页 ${rows.size} 条记录加入藏书"){accept(rows)}},0,-2,1f)
+     if(ai&&(term.contains("推荐")||term.contains("关于")||rows.isEmpty()))ask(term,rows,id)
     }
+   }
+  }
+  if(page=="藏书")bar.add(button("批量"){batch(current)},-2)
+  bar.add(button("✦ AI"){ask(q,current,gen)},-2)
+  bar.add(button(if(asc)"入库 ↑" else "入库 ↓"){asc=!asc;offset=0;load()},-2)
+  if(page!="待确认")bar.add(button(if(list)"封面" else "列表"){list=!list;load()},-2)
+  panel.add(bar)
+  if(page=="藏书")panel.add(HorizontalScrollView(this).apply{addView(box(true).apply{for(t in listOf("全部","现存","曾经拥有","多册","未读","在读","已读"))add(button(t,t==filter){filter=t;offset=0;home()},-2)})})
+  grid.setOnItemClickListener{_,_,i,_->current.getOrNull(i)?.let{detail(it)}}
+  panel.add(grid,-1,0,1f);panel.add(nav)
+  input.addTextChangedListener(object:TextWatcher{
+   override fun afterTextChanged(s:Editable?){q=s.toString();offset=0;load()}
+   override fun beforeTextChanged(s:CharSequence?,a:Int,b:Int,c:Int){}
+   override fun onTextChanged(s:CharSequence?,a:Int,b:Int,c:Int){}
+  })
+  input.setOnEditorActionListener{_,_,_->load(true);true}
+  load()
+ }
 }
