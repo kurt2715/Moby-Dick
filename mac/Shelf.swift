@@ -141,7 +141,7 @@ struct Shelf:View{
                .help("同步藏书，也可在列表顶部下拉").keyboardShortcut("r").disabled(m.busy)
              Button{m.selected=[];m.selecting.toggle()}label:{Text(m.selecting ? "取消选择":"选择").frame(width:58)}
           }
-          Button(m.newest ? "入库时间 ↓":"入库时间 ↑"){m.newest.toggle()}
+          Button{m.newest.toggle()}label:{HStack{Text("入库时间");Image(systemName:m.newest ? "arrow.down":"arrow.up")}}.help(m.newest ? "最新在前":"最早在前")
           Picker("",selection:$grid){Image(systemName:"square.grid.2x2").tag(true);Image(systemName:"list.bullet").tag(false)}.pickerStyle(.segmented).frame(width:85)
        }
        if m.page=="library"{
@@ -177,6 +177,7 @@ struct Shelf:View{
             Button("选择已补全"){m.selected=Set(m.shown.filter{!$0["title"].isEmpty}.map(\.id))}
             Button("取消选择"){m.selected=[]}
             Spacer()
+            Button("所选加入想买"){m.moveToWish(m.shown.filter{m.selected.contains($0.id)})}.disabled(m.selected.isEmpty)
             Button("确认所选入库"){m.confirm()}.disabled(m.selected.isEmpty).buttonStyle(.borderedProminent)
           }
        }
@@ -287,7 +288,17 @@ struct Details:View{
     VStack(spacing:0){
         HStack{
             Button{m.detail=nil}label:{Label("返回",systemImage:"chevron.left")}
-            Text(book.title).font(.title.bold()).lineLimit(1).help(book.title)
+            Spacer()
+            if m.page=="pending"{Button("加入想买"){m.moveToWish([book])}}
+            if m.page=="pending" || m.page=="wish"{Button("确认入库"){m.edit=m.addCopy(book)}}
+            Button(m.page=="trash" ? "恢复":"移至回收站"){m.remove(book)}
+            if m.page != "trash"{Button("编辑"){m.edit=book}.buttonStyle(.borderedProminent).keyboardShortcut("e")}
+        }.padding(.horizontal,28).padding(.vertical,16)
+        Divider()
+        ScrollView{
+          VStack(alignment:.leading,spacing:18){
+        HStack(spacing:12){
+            Text(book.title).font(.title.bold()).lineLimit(2).multilineTextAlignment(.leading).help(book.title)
             if m.page=="library"{
                 Text(book.stock).font(.callout.weight(.semibold)).monospacedDigit()
                     .foregroundStyle(book.count>0 ? Color.teal : Color.secondary)
@@ -296,13 +307,7 @@ struct Details:View{
                     .fixedSize()
             }
             Spacer()
-            if m.page=="pending" || m.page=="wish"{Button("确认入库"){m.edit=m.addCopy(book)}}
-            Button(m.page=="trash" ? "恢复":"移至回收站"){m.remove(book)}
-            if m.page != "trash"{Button("编辑"){m.edit=book}.buttonStyle(.borderedProminent).keyboardShortcut("e")}
-        }.padding(.horizontal,28).padding(.vertical,16)
-        Divider()
-        ScrollView{
-          VStack(alignment:.leading,spacing:18){
+        }
         HStack(alignment:.top,spacing:36){
             Jacket(title:book.title,sources:book.sources,width:185,status:m.page=="library" && states.contains(book["state"]) ? book["state"]:"")
             VStack(alignment:.leading,spacing:10){

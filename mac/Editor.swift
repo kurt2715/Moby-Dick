@@ -19,7 +19,8 @@ struct Editor:View{
  }
  var body:some View{
     VStack(alignment:.leading){
-        HStack{Text("图书资料").font(.title2.bold());Spacer();Button("取消"){if !saving.active{m.edit=nil}}.keyboardShortcut(.cancelAction);Button("保存"){save()}.keyboardShortcut(.defaultAction).disabled(working)}
+        HStack{Button("取消"){if !saving.active{m.edit=nil}}.keyboardShortcut(.cancelAction);Spacer();Button("保存"){save()}.keyboardShortcut(.defaultAction).disabled(working)}
+        Text(b.rev==0 && b.token.isEmpty ? "新增图书":"编辑图书").font(.title2.bold()).padding(.top,6)
         if !message.isEmpty{Text(message).foregroundStyle(.secondary)}
         if let previous=beforeLookup{
             HStack{
@@ -231,6 +232,7 @@ struct SettingsPanel:View{
  var body:some View{
     Form{
        Section("白鲸 · Moby Dick"){
+          LabeledContent("当前版本",value:Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "未知")
           Picker("外观",selection:$mode){ForEach(["跟随系统","浅色","深色"],id:\.self){Text($0)}}
           Text("本机 \(m.snapshot.all.count) 条记录，待上传 \(m.snapshot.count) 条")
           Button("打开数据目录"){NSWorkspace.shared.open(baseDir)}

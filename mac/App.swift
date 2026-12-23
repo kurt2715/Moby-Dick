@@ -144,7 +144,7 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
             if try await store.sync(snapshot.service,progress:{text in await self.updateProgress(text)}){await reload()}
             info=snapshot.count>0 ? "待上传 \(snapshot.count) 条":snapshot.conflicts.isEmpty ? "已同步 · "+Date.now.formatted(date:.omitted,time:.shortened) : "请处理同步冲突"
         }catch{if snapshot.count>0{await reload()};info="同步待重试 · "+error.localizedDescription}
-        for var b in snapshot.all where ["pending","library"].contains(b["status"]) && b["title"].isEmpty && !b["isbn"].isEmpty{
+        for var b in snapshot.all where ["pending","library","wish"].contains(b["status"]) && b["title"].isEmpty && !b["isbn"].isEmpty{
            if edit?.id==b.id || (retryAfter[b.id] ?? .distantPast)>Date(){continue}
            retryAfter[b.id]=Date().addingTimeInterval(600)
            do{
@@ -178,6 +178,19 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
  }
  func addCopy(_ book:Book)->Book{
     var b=book;b["status"]="library";b.trades.append(trade(b.volumes));b.raw["entered"]=nowMS();return b
+ }
+ func moveToWish(_ books:[Book]){
+    let items=books.filter{$0["status"]=="pending"}.map{book in
+        var copy=book
+        copy["status"]="wish"
+        return copy
+    }
+    guard !items.isEmpty else{return}
+    commit(items){
+        self.selected.subtract(items.map(\.id))
+        if self.page=="pending",items.contains(where:{$0.id==self.detail}){self.detail=nil}
+        self.info="已加入想买 · "+String(items.count)+" 条"
+    }
  }
  func confirm(){
     let items=shown.filter{selected.contains($0.id)}.map(addCopy)

@@ -204,6 +204,17 @@
         model.page="wish"
         await presented("list/wish/0/-")
         await preview("empty")
+        var pending=Book("pending")
+        pending["isbn"]="9787536692930"
+        pending["title"]="测试暂存"
+        model.page="pending"
+        model.commit([pending])
+        await wait{model.shown.first?.id==pending.id}
+        model.detail=pending.id
+        model.moveToWish(model.shown)
+        await wait{model.detail==nil && model.shown.isEmpty && model.snapshot.all.contains{$0.id==pending.id && $0["status"]=="wish"}}
+        let moved=model.snapshot.all.filter{$0.id==pending.id}
+        check(moved.count==1 && moved[0].trades.isEmpty && moved[0]["isbn"]==pending["isbn"],"加入想买")
         model.page="library"
         model.detail=item.id
         await presented("book/"+item.title)

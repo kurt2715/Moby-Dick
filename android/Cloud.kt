@@ -106,6 +106,7 @@ fun Shelf.sync(manual:Boolean=false){
 }
 fun Shelf.settings(panel:LinearLayout){
  val v=box();panel.add(scroll(v))
+ v.add(label("当前版本  "+packageManager.getPackageInfo(packageName,0).versionName,14))
  val status=label("读取本地状态…");countsLabel=status
  v.add(status)
  syncLabel=label(syncMessage,13);v.add(syncLabel!!)

@@ -296,7 +296,14 @@ class Shelf:Activity(){
    if(q.isBlank())toast("在搜索框中输入问题")
    else{smart=null;offset=0;load(true,true)}
   },-2)
-  bar.add(button(if(asc)"入库 ↑" else "入库 ↓"){asc=!asc;offset=0;load()},-2)
+  val orderButton=button(if(asc)"入库 ↑" else "入库 ↓"){}
+  orderButton.setOnClickListener{
+   asc=!asc
+   orderButton.text=if(asc)"入库 ↑" else "入库 ↓"
+   offset=0
+   load()
+  }
+  bar.add(orderButton,-2)
   if(canSwitch){
    modeButton.setOnClickListener{list=!list;modeButton.text=if(list)"封面" else "列表";load()}
    bar.add(modeButton,-2)

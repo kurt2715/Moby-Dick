@@ -24,18 +24,24 @@ fun Shelf.detail(j:J){
   isBaselineAligned=false
   setPadding(0,dp(6),0,dp(12))
   add(button("‹ 返回"){home()},-2)
-  add(label(j.s("title").ifBlank{"书名待补全"},18,true).apply{maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END},0,-2,1f)
+  add(Space(this@detail),0,1,1f)
+  if(status=="pending")add(button("加入想买"){moveToWish(j)},-2)
+  add(button("编辑",true){edit(j)}.apply{minimumWidth=dp(68);minimumHeight=dp(46)},-2)
+ })
+ panel.add(scroll(box().apply{
+  add(box(true).apply{
+   isBaselineAligned=false
+   gravity=Gravity.CENTER_VERTICAL
+   setPadding(0,dp(6),0,dp(16))
+  add(label(j.s("title").ifBlank{"书名待补全"},21,true).apply{setPadding(0,0,dp(8),0)},0,-2,1f)
   if(status=="library"){
    add(label("现存 "+j.unit(),12,true).apply{
     setTextColor(if(j.stock()>0)accent else ink)
     setPadding(dp(9),dp(4),dp(9),dp(4))
     background=round(card).apply{cornerRadius=dp(20).toFloat()}
    },-2)
-   add(Space(this@detail),8,1)
   }
-  add(button("编辑",true){edit(j)}.apply{minimumWidth=dp(68);minimumHeight=dp(46)},-2)
- })
- panel.add(scroll(box().apply{
+  })
   add(box(true).apply{
    add(FrameLayout(this@detail).apply{
     addView(cover(j,140),-1,-1)
@@ -79,6 +85,13 @@ fun Shelf.detail(j:J){
  }),-1,0,1f)
 }
 fun Shelf.write(before:J?,j:J)=bg{store.save(j,before?.toString());runOnUiThread{home();sync()}}
+fun Shelf.moveToWish(old:J){
+ if(old.s("status")!="pending")return
+ bg{
+  store.save(J(old.toString()).put("status","wish"),old.toString())
+  runOnUiThread{toast("已加入想买");home();sync()}
+ }
+}
 fun Shelf.accept(rows:List<J>)=bg{
  store.tx{
  for(old in rows){
@@ -109,7 +122,6 @@ fun Shelf.edit(old:J,new:Boolean=false){
  var photoRev=0
  fun refresh(){photo.removeAllViews();photo.addView(cover(j,110),-1,-1)}
  fun collect(){for((k,f)in fields)j.put(k,f.text.toString().trim())}
- fun selection(items:List<String>,value:String)=Spinner(this).apply{adapter=ArrayAdapter(this@edit,android.R.layout.simple_spinner_dropdown_item,items);setSelection(items.indexOf(value).coerceAtLeast(0))}
  val states=listOf("未读","在读","已读")
  val previousState=j.s("state").ifBlank{"未读"}
  val read=RadioGroup(this).apply{
@@ -134,17 +146,28 @@ fun Shelf.edit(old:J,new:Boolean=false){
   val from=field("平台",t.s("platform"))
   val who=field("交易对方",t.s("party"))
   val original=t.s("kind").replace("送人","赠出")
-  val kind=selection(listOf("买入","受赠","赠出","卖出","遗失","丢弃"),original)
+  val kinds=listOf("买入","受赠","赠出","卖出","遗失","丢弃")
+  var selectedKind=original.ifBlank{"买入"}
+  val kind=label("",13,true).apply{gravity=Gravity.CENTER;setTextColor(accent);setPadding(0,0,0,0)}
   fun switchFields(){
-   val key=tradeField(kind.selectedItem.toString())
+   kind.text="$selectedKind ▾"
+   val key=tradeField(selectedKind)
    from.visibility=if(key=="platform")View.VISIBLE else View.GONE
    who.visibility=if(key=="party")View.VISIBLE else View.GONE
   }
   switchFields()
-  kind.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{
-   override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long)=switchFields()
-   override fun onNothingSelected(parent:AdapterView<*>?)=Unit
+  kind.setOnClickListener{
+   PopupMenu(this,kind).apply{
+    kinds.forEach{menu.add(it)}
+    setOnMenuItemClickListener{selectedKind=it.title.toString();switchFields();true}
+    show()
+   }
   }
+  for(f in listOf(date,amt,from,who)){
+   f.textSize=13f
+   f.setPadding(dp(3),0,dp(3),0)
+  }
+  amt.gravity=Gravity.CENTER
   val row=box()
   val line:()->J={
    val n=amt.text.toString().toIntOrNull()?:0
@@ -153,7 +176,7 @@ fun Shelf.edit(old:J,new:Boolean=false){
    if(day.isNotBlank()&&day!=t.s("date"))require(runCatching{LocalDate.parse(day)}.isSuccess){"日期请使用年-月-日，例如 2025-05-01"}
    val volumes=fields["volumes"]?.text.toString().toIntOrNull()?.takeIf{it>0}?:1
    require(n==t.optInt("count")||n%volumes==0){"请填写整套册数"}
-   val selected=kind.selectedItem.toString()
+   val selected=selectedKind
    val updated=J(t.toString()).put("kind",selected).put("count",n).put("date",day)
    // Keep hidden historical data on untouched rows. Clear obsolete fields on type changes.
    if(selected!=original){updated.remove("platform");updated.remove("party")}
@@ -166,20 +189,24 @@ fun Shelf.edit(old:J,new:Boolean=false){
   lines.add(line)
   row.add(box(true).apply{
    isBaselineAligned=false
-   add(date,0,-2,2.1f);add(kind,0,-2,1.7f);add(amt,0,-2,1f)
-  })
-  row.add(box(true).apply{
-   gravity=Gravity.CENTER_VERTICAL or Gravity.END
-   add(from,0,-2,1f);add(who,0,-2,1f)
-   add(button("删除记录"){
+   gravity=Gravity.CENTER_VERTICAL
+   add(date,92,48);add(kind,54,48);add(amt,42,48)
+   add(FrameLayout(this@edit).apply{addView(from,-1,-1);addView(who,-1,-1)},0,48,1f)
+   add(ImageButton(this@edit).apply{
+    setImageResource(android.R.drawable.ic_menu_delete)
+    setColorFilter(accent)
+    contentDescription="删除流转记录"
+    background=null
+    setOnClickListener{
     try{
      val after=checkStock(lines.filterNot{it===line}.map{it()})
-     warn("删除这条流转记录？","${date.text}  ${kind.selectedItem}  ${amt.text} 册\n删除后现存 $after 册，确认保存后生效。"){
+     warn("删除这条流转记录？","${date.text}  $selectedKind  ${amt.text} 册\n删除后现存 $after 册，确认保存后生效。"){
       lines.remove(line)
       trs.removeView(row)
      }
     }catch(e:Exception){toast(e.message?:"请核对剩余记录")}
-   },-2)
+    }
+   },44,48)
   })
   row.setPadding(0,0,0,dp(10))
   trs.add(row)
@@ -234,11 +261,12 @@ fun Shelf.edit(old:J,new:Boolean=false){
   isBaselineAligned=false
   setPadding(0,dp(6),0,dp(10))
   add(button("取消"){if(!saving)dialog.dismiss()},-2)
-  add(label(if(new)"新增图书" else "编辑图书",17,true),0,-2,1f)
+  add(Space(this@edit),0,1,1f)
   add(button("确认保存",true){commit()},-2)
  })
  layout.add(scroll(v),-1,0,1f)
  v.setPadding(dp(8),0,dp(8),dp(24))
+ v.add(label(if(new)"新增图书" else "编辑图书",21,true).apply{setPadding(dp(5),dp(6),0,dp(12))})
  refresh()
  fun getPhoto(mode:String,data:Uri?=null,onlyCover:Boolean=false){
   if(saving)return
@@ -335,9 +363,10 @@ fun Shelf.edit(old:J,new:Boolean=false){
  v.add(label("流转记录 · 数量按册填写",16,true))
  v.add(box(true).apply{
   background=round(card)
-  add(label("日期",13,true),0,-2,2.1f)
-  add(label("类型",13,true),0,-2,1.7f)
-  add(label("册数",13,true),0,-2,1f)
+  add(label("日期",12,true),92)
+  add(label("类型",12,true).apply{gravity=Gravity.CENTER},54)
+  add(label("册数",12,true).apply{gravity=Gravity.CENTER},42)
+  add(label("平台 / 对方",12,true),0,-2,1f)
  })
  v.add(trs)
  if(new)addTrade(trade()) else j.trades().rows().forEach{addTrade(it)}
