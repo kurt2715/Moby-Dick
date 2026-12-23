@@ -16,14 +16,11 @@ private val Context.login get()=getSharedPreferences("google",Context.MODE_PRIVA
 fun Context.googleReady()=login.contains("name")&&login.contains("deployment")
 
 fun Shelf.googleSettings(v:LinearLayout){
- val id=field("Apps Script API 部署 ID")
- id.setText(login.getString("deployment",""))
+ val value=runCatching { assets.open("deployment.txt").bufferedReader().use{it.readText().trim()} }.getOrDefault("")
  v.add(label("Google 同步",18,true))
  v.add(label(login.getString("name",null)?:"未登录 · 仅使用本地数据"))
- v.add(id)
- v.add(button("选择 Google 账号并授权"){
-  val value=id.text.toString().trim()
-  if(!validDeployment(value))toast("请填写部署 ID，不要填写网址")
+ if(!googleReady())v.add(button("登录 Google"){
+  if(!validDeployment(value))toast("此安装包未配置同步服务，请安装个人配置版")
   else runCatching{
    login.edit().putString("pending",value).apply()
    startActivityForResult(AccountManager.newChooseAccountIntent(null,null,arrayOf(GOOGLE),null,null,null,null),GOOGLE_PICK)
@@ -90,7 +87,7 @@ fun Context.runWhale(arg:J):J{
     200->return whaleResult(J(c.inputStream.bufferedReader().use{it.readText()}))
     401->{manager.invalidateAuthToken(GOOGLE,token);if(attempt>0)error(REAUTH)}
     403->error("无访问权限，请检查 Google 项目和授权范围")
-    404->error("找不到 API 部署，请核对部署 ID")
+    404->error("同步服务暂时不可用，请检查应用版本")
     else->error("Google 服务请求失败 ($code)")
    }
   }finally{c.disconnect()}

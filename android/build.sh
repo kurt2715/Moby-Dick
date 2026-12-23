@@ -11,7 +11,19 @@ api=$ANDROID_HOME/platforms/android-35/android.jar
 java -cp "$lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-reflect -no-stdlib -cp "$api:$std:$zx" android/*.kt -d build/app.jar
 d8 --release --min-api 28 --lib "$api" --output build build/app.jar "$std" "$zx"
 aapt2 compile --dir android/res -o build/icons.zip
-aapt2 link build/icons.zip -I "$api" --manifest android/AndroidManifest.xml -A shared -o build/raw.apk
+assets=$(mktemp -d)
+trap 'rm -rf "$assets"' EXIT
+cp shared/library.sql "$assets/"
+config="$HOME/Library/Application Support/MobyDick/Migration/google-service.json"
+if [[ -f "$config" && "${WHALE_OFFLINE_ONLY:-0}" != 1 ]]; then
+ python3 - "$config" "$assets/deployment.txt" <<'PYCONFIG'
+import sys,json,re,pathlib
+value=json.loads(pathlib.Path(sys.argv[1]).read_text())["deploymentId"]
+if not re.fullmatch('[a-zA-Z0-9_-]{10,256}',value): raise ValueError("Invalid deployment")
+pathlib.Path(sys.argv[2]).write_text(value)
+PYCONFIG
+fi
+aapt2 link build/icons.zip -I "$api" --manifest android/AndroidManifest.xml -A "$assets" -o build/raw.apk
 (cd build && zip -q raw.apk classes.dex)
 zipalign -f 4 build/raw.apk build/aligned.apk
 key=.tools/debug.keystore
