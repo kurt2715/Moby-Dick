@@ -49,7 +49,20 @@ fun Shelf.detail(j:J){
    },if(resources.configuration.screenWidthDp<360)102 else 124,188)
    add(Space(this@detail),16,1)
    add(box().apply{
-    for(k in names.keys.drop(1).take(6))add(label(names[k]+"　"+j.s(k).ifBlank{"待核对"},13))
+    val caption=label("",13)
+    val labelWidth=kotlin.math.ceil(caption.paint.measureText("出版日期:")).toInt()
+    for(k in names.keys.drop(1).take(6))add(box(true).apply{
+     gravity=Gravity.TOP
+     addView(label(names[k]+":",13).apply{
+      gravity=Gravity.END
+      alpha=0.67f
+      setPadding(0,dp(4),0,dp(4))
+     },LinearLayout.LayoutParams(labelWidth+dp(2),-2))
+     add(label(j.s(k).ifBlank{"待核对"},13).apply{
+      setPadding(dp(7),dp(4),0,dp(4))
+      setTextIsSelectable(true)
+     },0,-2,1f)
+    })
    },0,-2,1f)
   })
   if(j.optInt("volumes")>1)add(label("每套 "+j.s("volumes")+" 册"))
@@ -420,19 +433,51 @@ fun Shelf.scan(panel:LinearLayout){
   }
  }
  scanner=Scanner(this,{hint.text=it},{stage(it)})
- panel.add(scanner!!,-1,0,1f)
- panel.add(hint.apply{maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END})
- panel.add(box(true).apply{
-  isBaselineAligned=false
-  add(input,0,-2,1f)
-  add(button("暂存"){last="";stage(input.text.toString())},-2)
+ val preview=FrameLayout(this).apply{
+  background=round(android.graphics.Color.BLACK)
+  clipToOutline=true
+  addView(scanner!!,-1,-1)
+  addView(ScanGuide(this@scan),-1,-1)
+ }
+ panel.add(preview,-1,0,1f)
+ val controls=box().apply{setPadding(0,dp(6),0,dp(14))}
+ controls.add(hint.apply{
+  gravity=Gravity.CENTER
+  maxLines=2
+  minimumHeight=dp(52)
+  setTextColor(accent)
+  ellipsize=android.text.TextUtils.TruncateAt.END
  })
- panel.add(box(true).apply{
-  isBaselineAligned=false
-  setPadding(0,dp(4),0,dp(14))
-  add(button("拍照识别"){captureBook()},0,-2,1.25f)
-  add(button("补光"){scanner?.flash()},0,-2,0.85f)
-  add(button("结束扫描",true){
+ fun submit(){
+  val raw=input.text.toString()
+  if(isbn(raw)==null)return toast("请检查 ISBN")
+  last=""
+  stage(raw)
+  input.text.clear()
+  input.clearFocus()
+  getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken,0)
+ }
+ controls.add(box(true).apply{
+  background=round(card)
+  setPadding(dp(10),dp(4),dp(4),dp(4))
+  add(input.apply{
+   imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+   setOnEditorActionListener{_,_,event->
+    if(event==null || event.action==KeyEvent.ACTION_UP)submit()
+    true
+   }
+   background=null
+  },0,50,1f)
+  add(button("暂存",true){submit()},78,48)
+ })
+ controls.add(Space(this),1,12)
+ controls.add(box(true).apply{
+  add(button("拍照识别"){captureBook()}.apply{background=round(card)},0,52,1f)
+  add(Space(this@scan),12,1)
+  add(button("补光灯"){scanner?.flash()}.apply{background=round(card)},0,52,1f)
+ })
+ controls.add(Space(this),1,12)
+ controls.add(button("结束扫描",true){
    val active=scanner
    if(!finishing && active!=null){
     finishing=true
@@ -455,8 +500,8 @@ fun Shelf.scan(panel:LinearLayout){
      }}
     }
    }
-  },0,-2,1.25f)
- })
+  },-1,54)
+ panel.add(scroll(controls))
  if(checkSelfPermission("android.permission.CAMERA")!=0)requestPermissions(arrayOf("android.permission.CAMERA"),1)
 }
 fun Shelf.captureBook(){

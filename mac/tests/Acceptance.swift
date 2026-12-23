@@ -169,7 +169,7 @@
           try? await Task.sleep(for:.milliseconds(350))
           let start=original.contentView.bounds.origin.y
           check(start>1000,"预滚动")
-          model.openOrSelect(item)
+          model.detail=item.id
           await presented("book/"+item.title)
           model.detail=nil
           await presented(all)
@@ -190,13 +190,6 @@
         await presented(all)
         await checkReturn("wall")
         await preview("wall")
-        model.selecting=true
-        model.openOrSelect(item)
-        check(model.selected==[item.id] && model.detail==nil,"封面选择")
-        await preview("selection")
-        model.openOrSelect(item)
-        check(model.selected.isEmpty,"取消封面选择")
-        model.selecting=false
         UserDefaults.standard.set(false,forKey:"grid")
         await checkReturn("list")
         await preview("list")

@@ -111,7 +111,6 @@ struct Shelf:View{
             }
         }
     }
-    .sheet(isPresented:$m.batch){BatchEdit().environment(m)}
     .sheet(isPresented:$m.addCode){isbnForm}
     .alert("白鲸",isPresented:Binding(get:{!m.error.isEmpty},set:{if !$0{m.error=""}})){Button("知道了"){m.error=""}}message:{Text(m.error)}
     .confirmationDialog("本机已有此 ISBN",isPresented:Binding(get:{m.duplicate != nil},set:{if !$0{m.duplicate=nil}}),presenting:m.duplicate){b in
@@ -139,25 +138,12 @@ struct Shelf:View{
           if m.page=="library"{
              Button{m.manualSync()}label:{Image(systemName:"arrow.clockwise").symbolEffect(.rotate,isActive:m.busy)}
                .help("同步藏书，也可在列表顶部下拉").keyboardShortcut("r").disabled(m.busy)
-             Button{m.selected=[];m.selecting.toggle()}label:{Text(m.selecting ? "取消选择":"选择").frame(width:58)}
           }
           Button{m.newest.toggle()}label:{HStack{Text("入库时间");Image(systemName:m.newest ? "arrow.down":"arrow.up")}}.help(m.newest ? "最新在前":"最早在前")
           Picker("",selection:$grid){Image(systemName:"square.grid.2x2").tag(true);Image(systemName:"list.bullet").tag(false)}.pickerStyle(.segmented).frame(width:85)
        }
        if m.page=="library"{
-          Group{
-            if m.selecting {
-                HStack{
-                    Button("全选当前结果"){m.selected=Set(m.shown.map(\.id))}
-                    Button("清除选择"){m.selected=[]}
-                    Text("已选 \(m.selected.count) 本").foregroundStyle(.secondary)
-                    Spacer()
-                    Button("批量编辑"){m.batch=true}.disabled(m.selected.isEmpty)
-                }
-            }else{
-                Picker("",selection:$m.filter){ForEach(["全部","现存","曾经拥有","多册"]+states,id:\.self){Text($0)}}.pickerStyle(.segmented).labelsHidden()
-            }
-          }.frame(height:28)
+                Picker("",selection:$m.filter){ForEach(["全部","现存","曾经拥有","多册"]+states,id:\.self){Text($0)}}.pickerStyle(.segmented).labelsHidden().frame(height:28)
        }
        if !m.aiText.isEmpty{
           HStack(alignment:.top,spacing:10){
@@ -222,18 +208,16 @@ struct Shelf:View{
     #endif
  }
  func tile(_ b:Book)->some View{
-    Button{m.openOrSelect(b)}label:{
+    Button{m.detail=b.id}label:{
         VStack(alignment:.leading,spacing:5){
             Jacket(title:b.title,sources:b.sources,width:136,status:readingStamp(b))
-                .overlay(alignment:.topLeading){
-                    if m.selecting{checkmark(b).padding(4)}
-                }.padding(.bottom,5)
+                .padding(.bottom,5)
             Text(b.title).font(.headline)
             Text(b["author"]).foregroundStyle(.secondary)
             if m.page=="wish"{credits(b)}
             else{Text(b.stock).foregroundStyle(.teal)}
             Text(b["isbn"]).font(.caption).foregroundStyle(.secondary)
-        }.lineLimit(1).frame(width:142,alignment:.leading)
+        }.lineLimit(1).frame(width:136,alignment:.leading)
     }.buttonStyle(.plain)
  }
  func credits(_ b:Book)->some View{
@@ -243,20 +227,14 @@ struct Shelf:View{
     guard (m.page=="library" || (m.page=="trash" && b.previousSection=="library")),states.contains(b["state"]) else{return ""}
     return b["state"]
  }
- func checkmark(_ b:Book)->some View{
-    Image(systemName:m.selected.contains(b.id) ? "checkmark.circle.fill":"circle")
-        .font(.title2).foregroundStyle(.teal).background(.white,in:Circle())
-        .accessibilityLabel(m.selected.contains(b.id) ? "已选择":"未选择")
- }
  func line(_ b:Book)->some View{
     HStack(spacing:12){
         if m.page=="pending"{
             Toggle("选择",isOn:Binding(get:{m.selected.contains(b.id)},set:{yes in if yes{m.selected.insert(b.id)}else{m.selected.remove(b.id)}})).labelsHidden()
         }
-        Button{m.openOrSelect(b)}label:{
+        Button{m.detail=b.id}label:{
             HStack(spacing:14){
                 Jacket(title:b.title,sources:b.sources,width:46)
-                    .overlay{if m.selecting{checkmark(b)}}
                 VStack(alignment:.leading,spacing:5){
                     Text(b.title).font(.headline).lineLimit(2)
                     Text(b["isbn"]).font(.caption).foregroundStyle(.secondary)
@@ -359,7 +337,11 @@ struct Details:View{
      .padding(.horizontal,16).padding(.vertical,header ? 10:14)
  }
  func field(_ label:String,_ value:String)->some View{
-    HStack(alignment:.top){Text(label).foregroundStyle(.secondary).frame(width:78,alignment:.leading);Text(value.isEmpty ? "待核对":value)}
+    HStack(alignment:.firstTextBaseline,spacing:8){
+        Text(label+":").foregroundStyle(.secondary).frame(width:76,alignment:.trailing)
+        Text(value.isEmpty ? "待核对":value).multilineTextAlignment(.leading)
+            .frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
+    }
       .contextMenu{
         if !value.isEmpty {Button("复制"+label){NSPasteboard.general.clearContents();NSPasteboard.general.setString(value,forType:.string)}}
       }

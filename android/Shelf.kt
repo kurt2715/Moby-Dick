@@ -120,7 +120,7 @@ class Shelf:Activity(){
   panel.add(box(true).apply{
    add(ImageView(this@Shelf).apply{setImageResource(applicationInfo.icon)},38,38)
    add(label(if(page=="藏书")"白鲸" else page,22,true),0,-2,1f)
-   add(button("＋ 新增",true){edit(fresh(if(page=="想买")"wish" else "library"),true)},-2)
+   if(page!="扫码")add(button("＋ 新增",true){edit(fresh(if(page=="想买")"wish" else "library"),true)},-2)
   },-1,57)
   if(page=="扫码"){panel.setPadding(0,dp(8),0,0);scan(panel);return}
   if(page=="设置"){settings(panel);return}
@@ -204,7 +204,8 @@ class Shelf:Activity(){
      val anchor=anchors.get(key)
      current=rows
      info.text="$total 条 · 第 ${skip/60+1} 页"
-     grid.numColumns=if(horizontal)1 else if(target=="想买"||resources.configuration.screenWidthDp<355)2 else 3
+     val columns=if(horizontal)1 else if(resources.configuration.screenWidthDp<320)2 else 3
+     grid.numColumns=columns
      modeButton.text=if(horizontal)"封面" else "列表"
      grid.adapter=object:BaseAdapter(){
       override fun getCount()=rows.size
@@ -218,7 +219,8 @@ class Shelf:Activity(){
        val state=j.s("state")
        fun line(text:String,size:Int,bold:Boolean=false,n:Int=1)=label(text,size,bold).apply{
         setLines(n);ellipsize=TextUtils.TruncateAt.END
-        setPadding(dp(5),dp(2),dp(5),dp(2))
+        val inset=if(horizontal)dp(5) else 0
+        setPadding(inset,dp(2),inset,dp(2))
        }
        return box(horizontal).apply{
         setPadding(dp(3),dp(5),dp(3),dp(5))
@@ -227,11 +229,18 @@ class Shelf:Activity(){
          add(cover(j,68),68,100)
         }else{
          val jacket=FrameLayout(this@Shelf)
-         jacket.addView(cover(j,100),FrameLayout.LayoutParams(-1,-1))
+         if(target=="想买"){
+          jacket.background=round(card)
+          jacket.clipToOutline=true
+         }
+         val image=cover(j,100)
+         if(j.s("coverKey").isNotEmpty())image.scaleType=ImageView.ScaleType.FIT_START
+         else if(target=="想买")image.setPadding(dp(16),0,dp(16),0)
+         jacket.addView(image,FrameLayout.LayoutParams(-1,-1))
          if(target=="藏书"&&state in listOf("未读","在读","已读")){
           jacket.addView(ReadingSeal(this@Shelf,state),FrameLayout.LayoutParams(dp(54),dp(54),Gravity.END or Gravity.TOP))
          }
-         add(jacket,-1,145)
+         add(jacket,-1,((resources.configuration.screenWidthDp-40)/columns*1.44).toInt().coerceIn(110,175))
         }
         add(box().apply{
          add(line(title,if(horizontal)16 else 14,true,if(horizontal)1 else 2))
@@ -291,7 +300,6 @@ class Shelf:Activity(){
     }
    }
   }
-  if(page=="藏书")bar.add(button("批量"){batch(current)},-2)
   bar.add(button("✦ AI"){
    if(q.isBlank())toast("在搜索框中输入问题")
    else{smart=null;offset=0;load(true,true)}

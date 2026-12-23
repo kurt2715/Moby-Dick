@@ -35,13 +35,39 @@ fun decodeFrame(y:ByteArray,w:Int,h:Int,portrait:Boolean):String?{
     return decode(rotated,h,w)?:if(portrait)decode(y,w,h) else null
 }
 
+class ScanGuide(owner:Activity):View(owner){
+    private val stroke=Paint(Paint.ANTI_ALIAS_FLAG).apply{
+        color=Color.WHITE
+        strokeWidth=resources.displayMetrics.density*3
+        strokeCap=Paint.Cap.ROUND
+        setShadowLayer(4f,0f,1f,Color.BLACK)
+    }
+    override fun onDraw(canvas:Canvas){
+        val halfW=width*0.41f
+        val halfH=minOf(height*0.34f,halfW*0.46f)
+        val arm=minOf(halfW*0.14f,halfH*0.45f)
+        for(dx in listOf(-1,1))for(dy in listOf(-1,1)){
+            val x=width/2f+dx*halfW
+            val y=height/2f+dy*halfH
+            canvas.drawLine(x,y,x-dx*arm,y,stroke)
+            canvas.drawLine(x,y,x,y-dy*arm,stroke)
+        }
+    }
+}
+
 class Scanner(val owner:Activity,val error:(String)->Unit,val found:(String)->Unit):TextureView(owner),TextureView.SurfaceTextureListener{
     private var cam:Camera?=null
     private val queue=Executors.newSingleThreadExecutor()
     private val busy=AtomicBoolean()
     init{surfaceTextureListener=this}
     override fun onSurfaceTextureAvailable(s:SurfaceTexture,w:Int,h:Int){start()}
-    override fun onSurfaceTextureSizeChanged(s:SurfaceTexture,w:Int,h:Int){}
+    private var aspect=1f
+    private fun fit(w:Int,h:Int){
+        if(w<=0||h<=0)return
+        val ratio=aspect*h/w
+        setTransform(Matrix().apply{setScale(maxOf(1f,ratio),maxOf(1f,1f/ratio),w/2f,h/2f)})
+    }
+    override fun onSurfaceTextureSizeChanged(s:SurfaceTexture,w:Int,h:Int){fit(w,h)}
     override fun onSurfaceTextureUpdated(s:SurfaceTexture){}
     override fun onSurfaceTextureDestroyed(s:SurfaceTexture):Boolean{stop();queue.shutdown();return true}
     fun stop(){cam?.apply{setPreviewCallback(null);stopPreview();release()};cam=null}
@@ -66,6 +92,8 @@ class Scanner(val owner:Activity,val error:(String)->Unit,val found:(String)->Un
                 supportedPreviewSizes.minByOrNull{kotlin.math.abs(it.width-1280)}?.let{setPreviewSize(it.width,it.height)}
             }
             val size=c.parameters.previewSize
+            aspect=if(angle%180==0)size.width.toFloat()/size.height else size.height.toFloat()/size.width
+            fit(width,height)
             c.setPreviewTexture(surfaceTexture)
             c.setPreviewCallback{bytes,_->
                 if(bytes!=null&&busy.compareAndSet(false,true)){

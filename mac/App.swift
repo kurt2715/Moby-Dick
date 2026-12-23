@@ -11,7 +11,7 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
  let store=Store()
  let monitor=NWPathMonitor()
  var snapshot=Snapshot(all:[],service:Service(),count:0,conflicts:[:])
- var page="library" {didSet{if page != oldValue{detail=nil;changingSection=true;smart=nil;query="";filter="全部";selected=[];selecting=false;aiText="";changingSection=false;refresh()}}}
+ var page="library" {didSet{if page != oldValue{detail=nil;changingSection=true;smart=nil;query="";filter="全部";selected=[];aiText="";changingSection=false;refresh()}}}
  private var changingSection=false
  private var catalogDirty=false
  func deferCatalogRefresh(){catalogDirty=true;generation+=1}
@@ -49,8 +49,6 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
  var signing=false
  var duplicate:Book?
  var addCode=false
- var batch=false
- var selecting=false
  var checking=false
  var generation=0
  var started=false
@@ -125,11 +123,6 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
     guard loaded,!busy else{return}
     guard snapshot.service.ready else{info="请在设置中登录 Google 后同步";return}
     online()
- }
- func openOrSelect(_ b:Book){
-    if selecting && page=="library"{
-        if selected.contains(b.id){selected.remove(b.id)}else{selected.insert(b.id)}
-    }else{detail=b.id}
  }
  func online(){
     guard loaded,snapshot.service.ready else{return}

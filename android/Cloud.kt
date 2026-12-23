@@ -154,39 +154,3 @@ fun Shelf.updateCheck(){
   }finally{c.disconnect()}
  }
 }
-fun Shelf.batch(books:List<J>){
- if(books.isEmpty())return toast("当前页无图书")
- val content=box();val dialog=Dialog(this)
- content.setPadding(dp(14),dp(12),dp(14),dp(10))
- content.add(label("批量编辑 · 当前页",18,true))
- val category=field("替换分类（留空保留）")
- val tags=field("追加标签（逗号分隔）")
- val states=listOf("不修改阅读状态","未读","在读","已读")
- val spinner=Spinner(this).apply{adapter=ArrayAdapter(this@batch,android.R.layout.simple_spinner_dropdown_item,states)}
- content.add(category);content.add(tags);content.add(spinner)
- val checkboxes=books.map{b->CheckBox(this).apply{text=b.s("title")+"  "+b.s("isbn")}}
- val select=CheckBox(this).apply{text="全选本页";setOnCheckedChangeListener{_,all->checkboxes.forEach{it.isChecked=all}}}
- content.add(select);content.add(scroll(box().apply{checkboxes.forEach{add(it)}}),-1,0,1f)
- content.add(button("预览修改",true){
-  val selected=books.filterIndexed{i,_->checkboxes[i].isChecked}
-  val cat=category.text.toString().trim()
-  val add=tags.text.toString().trim()
-  val state=spinner.selectedItemPosition
-  if(selected.isEmpty()||(state==0&&add.isBlank()&&cat.isBlank()))toast("请选择图书并填写修改内容")
-  else warn("修改 ${selected.size} 条","分类：${cat.ifBlank{"保留"}}\n标签追加：${add.ifBlank{"无"}}\n${states[state]}\n"+selected.joinToString("\n"){it.s("title")}){
-   bg{
-    store.tx{
-     selected.forEach{old->
-      val j=J(old.toString())
-      if(state!=0)j.put("state",states[state])
-      if(cat.isNotBlank())j.put("category",cat)
-      if(add.isNotBlank())j.put("tags",(j.s("tags")+","+add).split(',', '，').map{it.trim()}.filter{it.isNotEmpty()}.distinct().joinToString("，"))
-      store.save(j,old.toString())
-     }
-    }
-    runOnUiThread{dialog.dismiss();home();sync()}
-   }
-  }
- })
- dialog.setContentView(content);dialog.show();dialog.window?.setLayout(-1,-1)
-}
