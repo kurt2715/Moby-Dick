@@ -247,6 +247,9 @@ actor GoogleSession {
         if access == auth { deadline = .distantPast }
         continue
       }
+      if status == 401{throw Failure("Google 授权失效，请在设置中重新登录")}
+      if status == 429{throw Failure("Google 服务请求过于频繁，请稍后再试")}
+      if let status,status>=500{throw Failure("Google 服务繁忙（"+String(status)+"）")}
       if status == 403 { throw Failure("Google 拒绝访问，请核对登录账号、部署和权限") }
       guard status == 200, let reply = try JSONSerialization.jsonObject(with: data) as? Row,
         let result = (reply["response"] as? Row)?["result"] as? Row

@@ -1,8 +1,22 @@
+import static local.mobydick.app.CloudKt.*;
 import static local.mobydick.app.GoogleKt.*;
 import org.json.JSONObject;
 public class GoogleChecks {
+ @SuppressWarnings("unchecked")
+ private static <E extends Throwable> String disconnect(Throwable cause) throws E {throw (E)cause;}
  public static void main(String[] args) {
+  if(!"https://book.douban.com/subject/123/".equals(doubanSubject("http://book.douban.com/subject/123?x"))
+      || doubanSubject("https://book.douban.com.example.org/subject/123")!=null
+      || !referenceTerms("工具书").contains("词典"))throw new AssertionError();
   if(validDeployment("https://example.org")||validDeployment("abc/abcdefg")||!validDeployment("AKfycb_abc-123"))throw new AssertionError();
+  int[] tries={0};
+  String afterRetry=readSearch(()->++tries[0]==1?disconnect(new java.net.SocketException()):"ok");
+  if(tries[0]!=2||!"ok".equals(afterRetry))throw new AssertionError();
+  tries[0]=0;
+  try{
+   readSearch(()->{tries[0]++;return disconnect(new java.net.SocketTimeoutException());});
+   throw new AssertionError();
+  }catch(Exception e){if(!(e instanceof java.net.SocketTimeoutException)||tries[0]!=1)throw new AssertionError();}
   JSONObject request=whaleRequest(new JSONObject().put("op","sync"));
   if(!request.similar(new JSONObject("{\"function\":\"whale\",\"parameters\":[{\"op\":\"sync\"}]}")))throw new AssertionError();
   if(whaleResult(new JSONObject("{\"response\":{\"result\":{\"cursor\":23}}}")).getInt("cursor")!=23)throw new AssertionError();

@@ -20,7 +20,7 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
  }
  var edit:Book?
  var filter="全部"{didSet{refresh()}}
- var query=""{didSet{smart=nil;refresh()}}
+ var query=""{didSet{searchTask?.cancel();checking=false;smart=nil;refresh()}}
  var newest=true{didSet{refresh()}}
  var shown=[Book]()
  var amount=0
@@ -41,7 +41,8 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
     func matches(_ b:Book)->Bool{ids.contains(b.id)||keywords.contains{b.aliases.contains($0)}}
  }
  var smart:SmartResult?
- func clearSmart(){smart=nil;refresh()}
+ private var searchTask:Task<Void,Never>?
+ func clearSmart(){searchTask?.cancel();checking=false;smart=nil;refresh()}
  var aiText=""
  var error=""
  var busy=false
@@ -59,7 +60,7 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
     catalogDirty=false
     generation+=1
     let answer=smart
-    aiText=answer?.summary ?? ""
+    aiText=answer?.summary ?? (checking ? "正在智能查询 · 当前显示本地结果":"")
     let id=generation,list=snapshot.all,section=page,f=filter,down=newest
     let text=query.trimmingCharacters(in:.whitespacesAndNewlines)
     if section=="settings"{return}
@@ -80,7 +81,12 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
             if !down{result.reverse()}
             return (result,result.reduce(0){$0+$1.count})
         }.value
-        if generation==id{shown=result.0;amount=result.1}
+        if generation==id{
+            shown=result.0;amount=result.1
+            if answer==nil && !checking && aiText.isEmpty && SearchPlan.subject(text)=="工具书"{
+                aiText="本地相关 · 含词典、手册、年鉴等"
+            }
+        }
     }
  }
  func start()async{
@@ -198,26 +204,32 @@ let editable=[("title","书名")]+columns+[("category","分类"),("tags","标签
     let q=query.trimmingCharacters(in:.whitespacesAndNewlines)
     guard !q.isEmpty else{return}
     let list=snapshot.all.filter{$0["status"]==page}
-    if !force && (isbn13(q) != nil || list.contains(where:{$0.title==q || $0["author"]==q}) || !["推荐","哪些","关于","帮我","适合","为什么","类似"].contains(where:{q.contains($0)})){return}
-    guard snapshot.service.ready else{aiText="未连接智能服务，已显示本地结果";return}
+    if !force && (isbn13(q) != nil || list.contains(where:{$0.title==q || $0["author"]==q}) || !["推荐","哪些","关于","帮我","适合","为什么","类似","列出"].contains(where:{q.contains($0)})){return}
+    guard !checking else{return}
     if smart != nil{clearSmart()}
-    let key=generation
+    guard snapshot.service.ready else{aiText="请在设置中登录 Google · 当前显示本地结果";return}
+    checking=true
     aiText="正在智能查询 · 当前显示本地结果"
-    Task{
-       defer{checking=false}
-       checking=true
+    searchTask=Task{
+       defer{if !Task.isCancelled{checking=false}}
        do{
           let candidates=await Task.detached(priority:.userInitiated){
-             let plan=SearchPlan(q)
-             let hits=Array(list.lazy.filter{plan.test($0)}.prefix(30))
-             return hits.isEmpty ? Array(list.prefix(30)):hits
+             let plan=SearchPlan(SearchPlan.subject(q))
+             let hits=Array(list.lazy.filter{!plan.q.isEmpty && plan.test($0)}.prefix(30))
+             return plan.q.isEmpty && q.contains("推荐") ? Array(list.prefix(30)):hits
           }.value
-          guard key==generation else{return}
-          let result=try await snapshot.service.request("ai",["query":q,"task":q.contains("推荐") ? "recommend":"search","books":candidates.map(\.aiInfo)])
-          guard key==generation else{return}
-          smart=SmartResult(result,candidates:candidates)
+          try Task.checkCancellation()
+          let result=try await snapshot.service.searchAI(["query":q,"task":q.contains("推荐") && !candidates.isEmpty ? "recommend":"search","books":candidates.map(\.aiInfo)])
+          try Task.checkCancellation()
+          let answer=SmartResult(result,candidates:candidates)
+          guard !answer.ids.isEmpty || !answer.keywords.isEmpty else{
+            aiText="未获得匹配书目 · 当前显示本地结果";return
+          }
+          smart=answer
           refresh()
-       }catch{if key==generation{aiText="AI 暂不可用 · "+error.localizedDescription}}
+       }catch{
+          if !Task.isCancelled{aiText=searchFailure(error)+" · 当前显示本地结果"}
+       }
     }
  }
 }

@@ -76,12 +76,12 @@ fun Context.runWhale(arg:J):J{
  repeat(2){attempt->
   val token=runCatching{
    manager.getAuthToken(Account(name,GOOGLE),SCOPES,Bundle(),false,null,null).getResult(20,java.util.concurrent.TimeUnit.SECONDS).getString(AccountManager.KEY_AUTHTOKEN)
-  }.getOrNull()
+  }.getOrElse{if(it is java.io.IOException)throw it else error(REAUTH)}
   check(!token.isNullOrBlank()&&login.getString("name",null)==name&&login.getString("deployment",null)==id){REAUTH}
   val c=URL("https://script.googleapis.com/v1/scripts/$id:run").openConnection() as HttpURLConnection
   try{
    c.instanceFollowRedirects=false
-   c.connectTimeout=12000;c.readTimeout=45000;c.requestMethod="POST";c.doOutput=true
+   c.connectTimeout=12000;c.readTimeout=if(arg.s("op")=="ai")90000 else 45000;c.requestMethod="POST";c.doOutput=true
    c.setRequestProperty("Content-Type","application/json; charset=UTF-8")
    c.setRequestProperty("Authorization","Bearer $token")
    c.setFixedLengthStreamingMode(body.size)
@@ -90,6 +90,8 @@ fun Context.runWhale(arg:J):J{
    when(val code=status){
     200->return whaleResult(J(c.inputStream.bufferedReader().use{it.readText()}))
     401->{manager.invalidateAuthToken(GOOGLE,token);if(attempt>0)error(REAUTH)}
+    429->error("Google 请求过于频繁，请稍后再试")
+    in 500..599->error("Google 服务繁忙（$code）")
     403->error("无访问权限，请检查 Google 项目和授权范围")
     404->error("同步服务暂时不可用，请检查应用版本")
     else->error("Google 服务请求失败 ($code)")

@@ -1,5 +1,11 @@
 import Foundation
 
+func doubanSubject(_ text:String)->URL?{
+    guard let url=URL(string:text.trimmingCharacters(in:.whitespacesAndNewlines)),
+          ["https","http"].contains(url.scheme),url.host=="book.douban.com",url.user==nil,url.port==nil,
+          url.path.range(of:"^/subject/[0-9]{1,15}/?$",options:.regularExpression) != nil else{return nil}
+    return URL(string:"https://book.douban.com"+url.path+((url.path.hasSuffix("/")) ? "" : "/"))
+}
 enum LookupSource {
   case isbn, subject
   func params(_ book: Book) throws -> Row {
@@ -18,7 +24,25 @@ enum LookupSource {
     }
   }
 }
+func searchFailure(_ error:Error)->String{
+    guard let urlError=error as? URLError else{return error.localizedDescription}
+    switch urlError.code{
+    case .networkConnectionLost:return "连接 Google 服务时中断，重试后仍未完成"
+    case .notConnectedToInternet:return "当前离线"
+    case .timedOut:return "Google 服务响应超时"
+    default:return "无法连接 Google 服务（"+String(urlError.errorCode)+"）"
+    }
+}
+
 struct Service: @unchecked Sendable {
+  func searchAI(_ params:Row) async throws -> Row {
+    do{return try await request("ai",params)}
+    catch let e as URLError where e.code == .networkConnectionLost || e.code == .cannotConnectToHost{
+        try await Task.sleep(for:.milliseconds(350))
+        try Task.checkCancellation()
+        return try await request("ai",params)
+    }
+  }
   #if TRANSACTION_TEST
     var testTransport: (@Sendable (String, Row) async throws -> Row)? = nil
   #endif
@@ -83,7 +107,7 @@ extension Book {
       "id", "title", "author", "translator", "publisher", "published", "isbn", "country",
       "category", "tags", "description", "state",
     ]
-    return raw.filter { fields.contains($0.key) }
+    return raw.filter { fields.contains($0.key) }.mapValues{String(String(describing:$0).prefix(500))}
   }
   mutating func attach(_ data: Data, _ source: String) throws {
     var blob = data

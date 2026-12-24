@@ -111,11 +111,26 @@ fun Shelf.detail(j:J){
       setTextIsSelectable(true)
      },0,-2,1f)
     })
+    doubanSubject(j.s("douban"))?.let{url->
+     add(box(true).apply{
+      addView(Space(this@detail),LinearLayout.LayoutParams(labelWidth+dp(9),1))
+      add(FrameLayout(this@detail).apply{
+       contentDescription="在豆瓣读书打开"+j.s("title")
+       val mark=ImageView(this@detail).apply{
+        setImageResource(resources.getIdentifier("douban","drawable",packageName))
+        scaleType=ImageView.ScaleType.FIT_CENTER
+        background=round(android.graphics.Color.rgb(237,244,237)).apply{cornerRadius=dp(7).toFloat()}
+        setPadding(dp(7),dp(5),dp(7),dp(5))
+       }
+       addView(mark,FrameLayout.LayoutParams(-1,dp(28),Gravity.CENTER))
+       setOnClickListener{browser(url)}
+      },100,48)
+     })
+    }
    },0,-2,1f)
   })
   if(j.optInt("volumes")>1)add(label("每套 "+j.s("volumes")+" 册"))
   for(k in listOf("included","tags","description"))if(j.s(k).isNotBlank())add(label(names[k]+"　"+j.s(k)))
-  if(j.s("douban").startsWith("https://book.douban.com/subject/"))add(button("打开豆瓣"){browser(j.s("douban"))})
   if(status=="library"){
    add(label("流转记录",16,true))
    fun record(date:String,kind:String,count:String,source:String,header:Boolean=false){

@@ -325,9 +325,15 @@ struct Details:View{
             Jacket(title:book.title,sources:book.sources,width:185,status:m.page=="library" && states.contains(book["state"]) ? book["state"]:"")
             VStack(alignment:.leading,spacing:10){
                 ForEach(columns,id:\.0){k,label in field(label,book[k])}
+                if let url=doubanSubject(book["douban"]),let file=Bundle.main.url(forResource:"douban",withExtension:"png"),let image=NSImage(contentsOf:file){
+                    Link(destination:url){
+                        Image(nsImage:image).resizable().scaledToFit().frame(width:82,height:16)
+                            .padding(.horizontal,8).padding(.vertical,6)
+                            .background(Color(red:237/255,green:244/255,blue:237/255),in:RoundedRectangle(cornerRadius:7))
+                    }.buttonStyle(.plain).accessibilityLabel("在豆瓣读书打开"+book.title).help("打开豆瓣读书").padding(.leading,84)
+                }
                 if book.volumes>1{field("分册","每套 \(book.volumes) 册")}
                 if !book["included"].isEmpty{field("附带书",book["included"])}
-                if let url=secureURL(book["douban"]){Link("豆瓣条目 ↗",destination:url)}
             }
         }.padding(.top,12)
         if !book["category"].isEmpty || !book["tags"].isEmpty{Text(book["category"]+"   "+book["tags"]).foregroundStyle(.secondary)}

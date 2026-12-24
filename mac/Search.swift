@@ -3,10 +3,19 @@ import Foundation
 struct SearchPlan:Sendable {
     let q:String, isbn:String?, date:String, platform:String, action:String, keywords:String
     let unread:Bool
+    let related:[String]
+    static func subject(_ text:String)->String{
+        var term=text
+        for word in ["请帮我","帮我","列出","查找","查询","所有","哪些","我有","关于","推荐","一下","的书籍","的书","？","?"]{
+            term=term.replacingOccurrences(of:word,with:"")
+        }
+        return term.trimmingCharacters(in:.whitespacesAndNewlines)
+    }
     init(_ input:String){
         let simple=input.applyingTransform(StringTransform("Traditional-Simplified"),reverse:false) ?? input
         let text=simple.lowercased()
         q=text
+        related=Self.subject(text)=="工具书" ? ["工具书","词典","辞典","字典","百科全书","年鉴","图鉴","辞海","手册","词汇表"] : []
         isbn=isbn13(text)
         var rest=text
         unread=rest.contains("未读") || rest.contains("没读")
@@ -29,6 +38,7 @@ struct SearchPlan:Sendable {
         if q.isEmpty{return true}
         if let isbn{let code=b["isbn"];return code==isbn || (code.count != 13 && isbn13(code)==isbn)}
         if b.aliases.range(of:q,options:.literal) != nil{return true}
+        if !related.isEmpty && related.contains(where:{b.title.contains($0)||b["category"].contains($0)||b["tags"].contains($0)}){return true}
         if keywords==q{return false}
         if unread && !["","未读"].contains(b["state"]){return false}
         if !date.isEmpty || !platform.isEmpty || !action.isEmpty{

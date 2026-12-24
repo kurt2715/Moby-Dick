@@ -1,5 +1,14 @@
 import AppKit
 
+actor FlakySearch {
+  var calls = 0
+  func request() throws -> Row {
+    calls += 1
+    if calls == 1 { throw URLError(.networkConnectionLost) }
+    return ["answer": "ok"]
+  }
+}
+
 actor MockDouban {
   var uploaded = ""
   let jpeg: String
@@ -36,6 +45,17 @@ actor MockDouban {
 
 @main struct TransactionChecks {
   static func main() async throws {
+    let mockAI = FlakySearch()
+    let svc = Service(testTransport: { _, _ in try await mockAI.request() }, ready: true)
+    let reply = try await svc.searchAI(["task": "search"])
+    let calls = await mockAI.calls
+    precondition(calls == 2 && reply["answer"] as? String == "ok")
+    precondition(doubanSubject("http://book.douban.com/subject/123?x")?.absoluteString == "https://book.douban.com/subject/123/")
+    precondition(doubanSubject("https://book.douban.com.example.org/subject/123") == nil)
+    var ref = Book()
+    ref["title"] = "现代汉语词典"
+    ref.index()
+    precondition(SearchPlan("工具书").test(ref))
     precondition(
       CommandLine.arguments.contains("--test-dir")
         && !FileManager.default.fileExists(

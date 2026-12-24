@@ -18,6 +18,7 @@ import java.util.Locale
 
 class Shelf:Activity(){
  val imageNetwork=Executors.newFixedThreadPool(2)
+ val searchWorker=Executors.newSingleThreadExecutor()
  val cloud=Executors.newSingleThreadExecutor()
  val store by lazy{Store(applicationContext)}
  private val worker=Executors.newSingleThreadExecutor()
@@ -82,7 +83,7 @@ class Shelf:Activity(){
  }
  override fun onResume(){super.onResume();scanner?.start();sync();root.removeCallbacks(periodicSync);root.postDelayed(periodicSync,90000L)}
  override fun onPause(){root.removeCallbacks(periodicSync);scanner?.stop();super.onPause()}
- override fun onDestroy(){getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback);worker.shutdown();pool.shutdown();cloud.shutdown();imageNetwork.shutdownNow();super.onDestroy()}
+ override fun onDestroy(){getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback);worker.shutdown();pool.shutdown();cloud.shutdown();searchWorker.shutdownNow();imageNetwork.shutdownNow();super.onDestroy()}
  var countsLabel:TextView?=null
  var syncLabel:TextView?=null
  var syncMessage=""
@@ -155,7 +156,9 @@ class Shelf:Activity(){
     area.scrollTo(0,0)
    }
   }
+  var pendingSearch=0
   fun load(ai:Boolean=false,force:Boolean=false){
+   if(ai&&pendingSearch!=0)return
    if(ai){
     input.clearFocus()
     getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken,0)
@@ -163,6 +166,8 @@ class Shelf:Activity(){
    val result=smart
    showNote(result?.let{it.label+" · "+it.answer.ifBlank{"查询完成"}}?:"")
    val term=q.trim().lowercase()
+   val related=if(result==null)referenceTerms(term)else emptyList()
+   if(related.isNotEmpty())showNote("本地相关 · 含词典、手册、年鉴等")
    val id=++gen
    val horizontal=list||!canSwitch
    val target=page;val selected=filter;val skip=offset
@@ -174,10 +179,12 @@ class Shelf:Activity(){
     val scope="(instr(body,'\"status\":\"$status\"')>0 OR instr(body,'\"status\": \"$status\"')>0)"
     val args=when{
      result!=null->(result.ids+result.words).toTypedArray()
+     related.isNotEmpty()->related.toTypedArray()
      simple&&term.isNotEmpty()->arrayOf(isbn(term)?:term)
      else->emptyArray<String>()
     }
     val where=scope+when{
+     related.isNotEmpty()->" AND ("+args.joinToString(" OR "){"instr(search,?)>0"}+")"
      result==null->if(args.isEmpty())"" else " AND instr(search,?)>0"
      result.ids.isNotEmpty()->" AND id IN ("+args.joinToString(","){"?"}+")"
      result.words.isNotEmpty()->" AND ("+args.joinToString(" OR "){"instr(search,?)>0"}+")"
@@ -193,7 +200,7 @@ class Shelf:Activity(){
       val j=J(c.getString(0))
       if(!simple){
        if(selected!="全部"&&!(when(selected){"现存"->j.stock()>0;"曾经拥有"->j.stock()==0;"多册"->j.optInt("volumes")>1;else->j.s("state")==selected}))continue
-       if(result==null&&term.isNotEmpty()&&term !in c.getString(1)&&!j.hits(term))continue
+       if(result==null&&related.isEmpty()&&term.isNotEmpty()&&term !in c.getString(1)&&!j.hits(term))continue
        if(total++ !in skip until skip+60)continue
       }
       rows.add(j)
@@ -289,13 +296,17 @@ class Shelf:Activity(){
      if(skip>0)nav.add(button("上一页"){offset-=60;load()},0,-2,1f)
      if(total>skip+60)nav.add(button("下一页"){offset+=60;load()},0,-2,1f)
      if(target=="待确认"&&rows.isNotEmpty())nav.add(button("本页全部入库"){warn("确认入库","将本页 ${rows.size} 条记录加入藏书"){accept(rows)}},0,-2,1f)
-     if(ai&&term.isNotBlank()&&(force||term.contains("推荐")||term.contains("关于")||rows.isEmpty())){
+     if(ai&&term.isNotBlank()&&pendingSearch==0&&(force||listOf("推荐","哪些","关于","帮我","适合","为什么","类似","列出").any{it in term})){
+      pendingSearch=id
       showNote("正在智能查询 · 当前显示本地结果")
-      ask(term,rows,scope){answer->
-       if(id==gen&&!isDestroyed){
-        if(answer==null)showNote("智能查询暂不可用，已保留本地结果")
+      ask(term,rows,scope){reply->
+       if(pendingSearch!=id || isDestroyed || !panel.isAttachedToWindow)return@ask
+       pendingSearch=0
+       if(q.trim().lowercase()!=term || page!=target)return@ask
+       reply.fold({answer->
+        if(answer.ids.isEmpty()&&answer.words.isEmpty())showNote("未获得匹配书目 · 当前显示本地结果")
         else{smart=answer;offset=0;load()}
-       }
+       },{showNote(searchFailure(it)+" · 当前显示本地结果")})
       }
      }
     }
@@ -329,14 +340,14 @@ class Shelf:Activity(){
     },FrameLayout.LayoutParams(-2,-2))
    })
   }
-  summary.add(button("×"){smart=null;offset=0;load()}.apply{contentDescription="返回本地查询"},42)
+  summary.add(button("×"){pendingSearch=0;smart=null;offset=0;load()}.apply{contentDescription="返回本地查询"},42)
   panel.add(summary)
   grid.clipToPadding=true
   grid.setPadding(0,dp(4),0,dp(8))
   grid.setOnItemClickListener{_,_,i,_->current.getOrNull(i)?.let{detail(it)}}
   panel.add(if(page=="藏书")PullShelf(this,grid)else grid,-1,0,1f);panel.add(nav)
   input.addTextChangedListener(object:TextWatcher{
-   override fun afterTextChanged(s:Editable?){q=s.toString();offset=0;load()}
+   override fun afterTextChanged(s:Editable?){pendingSearch=0;q=s.toString();offset=0;load()}
    override fun beforeTextChanged(s:CharSequence?,a:Int,b:Int,c:Int){}
    override fun onTextChanged(s:CharSequence?,a:Int,b:Int,c:Int){}
   })

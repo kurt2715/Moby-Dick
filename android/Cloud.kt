@@ -6,6 +6,10 @@ import android.widget.*
 import android.util.Base64
 
 
+fun doubanSubject(text:String):String?{
+ val id=Regex("""https?://book[.]douban[.]com/subject/([0-9]{1,15})/?(?:[?#].*)?""").matchEntire(text.trim())?.groupValues?.get(1)?:return null
+ return "https://book.douban.com/subject/$id/"
+}
 fun Shelf.browser(link:String){runCatching{startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(link)))}.onFailure{toast("没有可用浏览器")}}
 fun publicBook(j:J)=J().apply{for(k in listOf("id","title","author","translator","publisher","isbn","category","tags","description","state"))put(k,j.s(k).take(500))}
 data class SmartResult(val answer:String,val ids:List<String>,val words:List<String>){
@@ -20,13 +24,38 @@ fun smartResult(r:J,candidates:Set<String>):SmartResult{
  val words=if(ids.isEmpty())values("keywords").take(6).map{it.lowercase()} else emptyList()
  return SmartResult(r.s("answer"),ids,words)
 }
-fun Shelf.ask(term:String,current:List<J>,statusWhere:String,done:(SmartResult?)->Unit){
- bg(true){
+fun subjectTerm(term:String)=term.replace(Regex("请帮我|帮我|列出|查找|查询|所有|哪些|我有|关于|推荐|一下|的书籍|的书|[？?]"),"").trim()
+fun referenceTerms(term:String)=if(subjectTerm(term)=="工具书")listOf("工具书","词典","辞典","字典","百科全书","年鉴","图鉴","辞海","手册","词汇表") else emptyList()
+fun searchFailure(e:Throwable):String=when(e){
+ is java.net.SocketTimeoutException->"Google 服务响应超时"
+ is java.net.UnknownHostException->"无法解析 Google 服务地址"
+ is java.net.SocketException,is java.io.EOFException->"连接 Google 服务时中断，重试后仍未完成"
+ is java.io.IOException->"无法连接 Google 服务"
+ is IllegalStateException,is IllegalArgumentException->e.message?:"Google 服务请求失败"
+ else->"智能查询结果解析失败"
+}
+fun <T> readSearch(action:()->T):T{
+ try{return action()}catch(e:java.io.IOException){
+  if(e !is java.net.SocketException && e !is java.io.EOFException)throw e
+  Thread.sleep(350)
+  return action()
+ }
+}
+fun Shelf.ask(term:String,current:List<J>,statusWhere:String,done:(Result<SmartResult>)->Unit){
+ val rows=current.take(30)
+ searchWorker.execute{
   val result=runCatching{
-   val rows=if(current.isEmpty())store.query("select body from books where $statusWhere order by entered desc limit 30").map{J(it)}else current.take(30)
-   val r=store.call(J().put("op","ai").put("task",if(term.contains("推荐"))"recommend" else "search").put("query",term).put("books",A(rows.map{publicBook(it)})))
-   smartResult(r,rows.map{it.id()}.toSet())
-  }.getOrNull()
+   val subject=subjectTerm(term)
+   val candidates=when{
+    rows.isNotEmpty()->rows
+    term.contains("推荐")&&subject.isEmpty()->store.query("select body from books where $statusWhere order by entered desc limit 30").map{J(it)}
+    subject.isNotBlank()->store.query("select body from books where $statusWhere and instr(search,?)>0 order by entered desc limit 30",subject).map{J(it)}
+    else->emptyList()
+   }
+   val request=J().put("op","ai").put("task",if(term.contains("推荐")&&candidates.isNotEmpty())"recommend" else "search").put("query",term).put("books",A(candidates.map{publicBook(it)}))
+   val r=readSearch{store.call(request)}
+   smartResult(r,candidates.map{it.id()}.toSet())
+  }
   runOnUiThread{done(result)}
  }
 }

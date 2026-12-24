@@ -217,6 +217,7 @@
         for (name,n,volumes) in [("single",1,1),("former",0,1),("set",6,3)]{
           var draft=Book()
           draft["title"]="库存测试 "+name
+          draft["douban"]="https://book.douban.com/subject/123/"
           draft.raw["volumes"]=volumes
           draft.trades=[trade(max(1,n))]
           if n==0{var sold=trade(1);sold["kind"]="卖出";draft.trades.append(sold)}
