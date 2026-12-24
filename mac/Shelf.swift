@@ -32,7 +32,7 @@ private struct ShelfAnchor:NSViewRepresentable {
 }
 
 struct Shelf:View{
- private static let icon: NSImage = {
+ static let icon: NSImage = {
     guard let url=Bundle.main.url(forResource:"Whale",withExtension:"icns"),
           let artwork=NSImage(contentsOf:url) else{return NSApplication.shared.applicationIconImage}
     return artwork

@@ -197,6 +197,8 @@
         model.page="wish"
         await presented("list/wish/0/-")
         await preview("empty")
+        model.page="settings"
+        await preview("settings")
         var pending=Book("pending")
         pending["isbn"]="9787536692930"
         pending["title"]="测试暂存"

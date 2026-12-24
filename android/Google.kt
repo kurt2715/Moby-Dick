@@ -5,7 +5,7 @@ import android.accounts.*
 import android.app.Activity
 import android.content.*
 import android.os.Bundle
-import android.widget.LinearLayout
+import android.app.AlertDialog
 import java.net.*
 
 const val GOOGLE_PICK=901
@@ -15,22 +15,24 @@ private const val REAUTH="请在设置中重新授权 Google 账号"
 private val Context.login get()=getSharedPreferences("google",Context.MODE_PRIVATE)
 fun Context.googleReady()=login.contains("name")&&login.contains("deployment")
 
-fun Shelf.googleSettings(v:LinearLayout){
+fun Shelf.googleAccount(){
  val value=runCatching { assets.open("deployment.txt").bufferedReader().use{it.readText().trim()} }.getOrDefault("")
- v.add(label("Google 同步",18,true))
- v.add(label(login.getString("name",null)?:"未登录 · 仅使用本地数据"))
- if(!googleReady())v.add(button("登录 Google"){
+ if(!googleReady()){
   if(!validDeployment(value))toast("此安装包未配置同步服务，请安装个人配置版")
   else runCatching{
    login.edit().putString("pending",value).apply()
    startActivityForResult(AccountManager.newChooseAccountIntent(null,null,arrayOf(GOOGLE),null,null,null,null),GOOGLE_PICK)
   }.onFailure{toast("无法选择账号，请检查 Google Play 服务")}
- })
- if(googleReady())v.add(button("退出登录并停止同步"){
-  login.edit().remove("name").remove("pending").apply()
-  syncMessage=""
-  home()
- })
+ }else{
+  AlertDialog.Builder(this).setTitle("Google 账号")
+   .setMessage(login.getString("name","").orEmpty()+"\n退出后保留本地藏书，停止 Google 同步、豆瓣补全与 Gemini 查询。")
+   .setNegativeButton("取消",null)
+   .setPositiveButton("退出登录"){_,_->
+    login.edit().remove("name").remove("pending").apply()
+    syncMessage=""
+    home()
+   }.show()
+ }
 }
 
 fun Shelf.onAccount(code:Int,data:Intent?){

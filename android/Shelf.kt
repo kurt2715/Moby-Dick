@@ -63,7 +63,8 @@ class Shelf:Activity(){
   bookmark=null
   countsLabel=null;syncLabel=null;refreshCatalog=null;scanner?.stop();scanner=null;gen++;root.removeAllViews()
   val content=box();root.add(content,-1,0,1f)
-  root.add(box(true).apply{for(s in listOf("藏书","想买","扫码","待确认","设置"))add(button(s,page==s){q="";offset=0;filter="全部";page=s;home()},0,48,1f)})
+  root.setBackgroundColor(Color.parseColor(if(dark)"#13222d" else "#fcfcfa"))
+  root.add(bottomTabs())
   return content
  }
  val callback=object:ConnectivityManager.NetworkCallback(){override fun onAvailable(n:Network){runOnUiThread{sync()}}}
@@ -117,13 +118,13 @@ class Shelf:Activity(){
  fun home(){
   nested=false
   val panel=startPage()
+  if(page=="设置"){settings(panel);return}
   panel.add(box(true).apply{
    add(ImageView(this@Shelf).apply{setImageResource(applicationInfo.icon)},38,38)
    add(label(if(page=="藏书")"白鲸" else page,22,true),0,-2,1f)
    if(page!="扫码")add(button("＋ 新增",true){edit(fresh(if(page=="想买")"wish" else "library"),true)},-2)
   },-1,57)
   if(page=="扫码"){panel.setPadding(0,dp(8),0,0);scan(panel);return}
-  if(page=="设置"){settings(panel);return}
   val input=field("搜索书名、作者、ISBN 或提问",q)
   input.imeOptions=3
   panel.add(input)
