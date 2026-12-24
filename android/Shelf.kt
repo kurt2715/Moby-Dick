@@ -94,7 +94,7 @@ class Shelf:Activity(){
  override fun onRequestPermissionsResult(r:Int,p:Array<out String>,a:IntArray){if(a.firstOrNull()==0)scanner?.start()else toast("可使用手动输入")}
  val seenCovers=ConcurrentHashMap.newKeySet<String>()
  fun cover(j:J,w:Int):ImageView{
-  val v=ImageView(this);v.scaleType=ImageView.ScaleType.FIT_CENTER;v.setImageResource(applicationInfo.icon)
+  val v=ImageView(this);v.scaleType=ImageView.ScaleType.FIT_CENTER;v.setImageResource(resources.getIdentifier("whale","mipmap",packageName))
   val k=j.s("coverKey")
   if(k.isNotEmpty())pool.execute{
     runCatching{
@@ -121,7 +121,7 @@ class Shelf:Activity(){
   val panel=startPage()
   if(page=="设置"){settings(panel);return}
   panel.add(box(true).apply{
-   add(ImageView(this@Shelf).apply{setImageResource(applicationInfo.icon)},38,38)
+   add(ImageView(this@Shelf).apply{setImageResource(resources.getIdentifier("whale","mipmap",packageName))},38,38)
    add(label(if(page=="藏书")"白鲸" else page,22,true),0,-2,1f)
    if(page!="扫码")add(button("＋ 新增",true){edit(fresh(if(page=="想买")"wish" else "library"),true)},-2)
   },-1,57)

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/whale_ocean" />
+    <!-- The artwork includes its own margin. Fit its painted area to the launcher mask. -->
+    <foreground>
+        <inset android:inset="10%">
+            <bitmap android:src="@drawable/settings_whale" android:gravity="fill" android:filter="true" />
+        </inset>
+    </foreground>
+</adaptive-icon>
