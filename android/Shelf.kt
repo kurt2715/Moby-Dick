@@ -59,13 +59,43 @@ class Shelf:Activity(){
  private data class Anchor(val id:String,val index:Int,val y:Int)
  private val anchors=android.util.LruCache<CatalogKey,Anchor>(16)
  private var bookmark:(()->Unit)?=null
+ private val brand by lazy{resources.getIdentifier("whale","mipmap",packageName)}
+ private var tabsFor=""
+ private var tabs:LinearLayout?=null
+ private var rebuilds=0
+ private var lastReclaim=0L
+ private val trimWorkingSet=Runnable{
+  if(!isDestroyed && editorOverlay==null && scanner==null){
+   cache.evictAll()
+   val now=SystemClock.elapsedRealtime()
+   val compact=rebuilds>=25 && now-lastReclaim>60000
+   if(compact){rebuilds=0;lastReclaim=now}
+   worker.execute{
+    android.database.sqlite.SQLiteDatabase.releaseMemory()
+    releaseTransliterators()
+    // Reclaim detached text controls and their native peers after long editing sessions.
+    if(compact)Runtime.getRuntime().gc()
+   }
+  }
+ }
+ override fun onUserInteraction(){
+  super.onUserInteraction()
+  if(::root.isInitialized){
+   root.removeCallbacks(trimWorkingSet)
+   root.postDelayed(trimWorkingSet,3000)
+  }
+ }
  fun startPage():LinearLayout{
+  rebuilds++
+  root.removeCallbacks(trimWorkingSet)
+  root.postDelayed(trimWorkingSet,3000)
   bookmark?.invoke()
   bookmark=null
-  countsLabel=null;syncLabel=null;refreshCatalog=null;scanner?.stop();scanner=null;gen++;root.removeAllViews()
+  countsLabel=null;syncLabel=null;refreshCatalog=null;scanner?.dispose();scanner=null;gen++;root.removeAllViews()
   val content=box();root.add(content,-1,0,1f)
   root.setBackgroundColor(Color.parseColor(if(dark)"#13222d" else "#fcfcfa"))
-  root.add(bottomTabs())
+  if(tabsFor!=page || tabs==null){tabsFor=page;tabs=bottomTabs()}
+  root.add(tabs!!)
   return content
  }
  val callback=object:ConnectivityManager.NetworkCallback(){override fun onAvailable(n:Network){runOnUiThread{sync()}}}
@@ -75,6 +105,7 @@ class Shelf:Activity(){
    window.setDecorFitsSystemWindows(false)
    window.insetsController?.setSystemBarsAppearance(if(dark)0 else 24,24)
   }else if(!dark)window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+  window.setBackgroundDrawable(null)
   root=box();root.setBackgroundColor(Color.parseColor(if(dark)"#13222d" else "#fcfcfa"))
   root.setOnApplyWindowInsetsListener{v,i->v.setPadding(dp(11),i.systemWindowInsetTop,dp(11),i.systemWindowInsetBottom+dp(4));i}
   setContentView(root)
@@ -83,7 +114,7 @@ class Shelf:Activity(){
  }
  override fun onResume(){super.onResume();scanner?.start();sync();root.removeCallbacks(periodicSync);root.postDelayed(periodicSync,90000L)}
  override fun onPause(){root.removeCallbacks(periodicSync);scanner?.stop();super.onPause()}
- override fun onDestroy(){getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback);worker.shutdown();pool.shutdown();cloud.shutdown();searchWorker.shutdownNow();imageNetwork.shutdownNow();super.onDestroy()}
+ override fun onDestroy(){root.removeCallbacks(trimWorkingSet);scanner?.dispose();getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback);worker.shutdown();pool.shutdown();cloud.shutdown();searchWorker.shutdownNow();imageNetwork.shutdownNow();super.onDestroy()}
  var countsLabel:TextView?=null
  var syncLabel:TextView?=null
  var syncMessage=""
@@ -99,25 +130,33 @@ class Shelf:Activity(){
  }
  override fun onBackPressed(){if(editorOverlay!=null){closeEditor();return};if(nested||page!="藏书"){if(!nested)page="藏书";home()}else super.onBackPressed()}
  override fun onActivityResult(r:Int,c:Int,d:Intent?){super.onActivityResult(r,c,d);if(r==GOOGLE_PICK){onAccount(c,d);return};if(c==-1)d?.data?.let{result?.invoke(it)};result=null}
- override fun onRequestPermissionsResult(r:Int,p:Array<out String>,a:IntArray){if(a.firstOrNull()==0)scanner?.start()else toast("可使用手动输入")}
+ override fun onRequestPermissionsResult(r:Int,p:Array<out String>,a:IntArray){if(a.firstOrNull()==0)scanner?.apply{visibility=View.VISIBLE;start()}else toast("可使用手动输入")}
  val seenCovers=ConcurrentHashMap.newKeySet<String>()
  fun cover(j:J,w:Int):ImageView{
-  val v=ImageView(this);v.scaleType=ImageView.ScaleType.FIT_CENTER;v.setImageResource(resources.getIdentifier("whale","mipmap",packageName))
+  val v=ImageView(this);v.scaleType=ImageView.ScaleType.FIT_CENTER
+  val sample=if(w<90)4 else 2
+  val key=j.s("coverKey")+"-"+when{w<90->"list";w<=100->"grid";else->"detail"}
+  val cached=cache.get(key)
+  if(cached!=null){v.setImageBitmap(cached);return v}
+  v.setImageResource(brand)
   val k=j.s("coverKey")
   if(k.isNotEmpty())pool.execute{
     runCatching{
-     val key="$k-$w"
+     val options=BitmapFactory.Options().apply{
+      inSampleSize=sample
+      if(w<=100)inPreferredConfig=Bitmap.Config.RGB_565
+     }
      val b=cache.get(key)?:run{
       val file=store.file(k)
       if(!file.exists()&&googleReady()&&seenCovers.add(k))imageNetwork.execute{
        runCatching{
         val data=store.call(J().put("op","coverGet").put("key",k)).getString("base64")
         store.receive(k,Base64.decode(data,0))
-        val thumb=BitmapFactory.decodeFile(file.path,BitmapFactory.Options().apply{inSampleSize=2})
+        val thumb=BitmapFactory.decodeFile(file.path,options)
         runOnUiThread{v.setImageBitmap(thumb)}
        }.onFailure{seenCovers.remove(k)}
       }
-      if(!file.exists())null else BitmapFactory.decodeFile(file.path,BitmapFactory.Options().apply{inSampleSize=if(w<90)4 else 2})?.also{cache.put(key,it)}
+      if(!file.exists())null else BitmapFactory.decodeFile(file.path,options)?.also{cache.put(key,it)}
      }
      if(b!=null)runOnUiThread{v.setImageBitmap(b)}
     }
@@ -129,7 +168,7 @@ class Shelf:Activity(){
   val panel=startPage()
   if(page=="设置"){settings(panel);return}
   panel.add(box(true).apply{
-   add(ImageView(this@Shelf).apply{setImageResource(resources.getIdentifier("whale","mipmap",packageName))},38,38)
+   add(ImageView(this@Shelf).apply{setImageResource(brand)},38,38)
    add(label(if(page=="藏书")"白鲸" else page,22,true),0,-2,1f)
    if(page!="扫码")add(button("＋ 新增",true){edit(fresh(if(page=="想买")"wish" else "library"),true)},-2)
   },-1,57)
@@ -241,6 +280,7 @@ class Shelf:Activity(){
       override fun getItemId(i:Int)=i.toLong()
       override fun getView(i:Int,v:View?,p:ViewGroup):View{
        val j=rows[i]
+       if(v?.tag===j)return v
        val title=j.s("title").ifBlank{"待补全"}
        val publisher=j.s("publisher").ifBlank{"出版社待补全"}
        val author=j.s("author").ifBlank{"作者待补全"}
@@ -251,6 +291,7 @@ class Shelf:Activity(){
         setPadding(inset,dp(2),inset,dp(2))
        }
        return box(horizontal).apply{
+        tag=j
         setPadding(dp(3),dp(5),dp(3),dp(5))
         if(horizontal){
          background=round(card)

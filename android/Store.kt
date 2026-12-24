@@ -24,14 +24,20 @@ fun J.unit(n:Int=stock()):String{
 fun uid()=UUID.randomUUID().toString()
 fun trade(n:Int=1)=J().put("kind","买入").put("count",n).put("id",uid()).put("date",LocalDate.now().toString())
 fun fresh(state:String="pending")=J().put("trades",A()).put("id",uid()).put("status",state).put("volumes",1).put("state","未读").put("entered",System.currentTimeMillis())
-private val han=lazy{android.icu.text.Transliterator.getInstance("Han-Latin; Latin-ASCII; Lower")}
-private val traditional=lazy{android.icu.text.Transliterator.getInstance("Simplified-Traditional")}
-private val simplified=lazy{android.icu.text.Transliterator.getInstance("Traditional-Simplified")}
+private val indexLock=Any()
+private class Romanizer {
+ val han=android.icu.text.Transliterator.getInstance("Han-Latin; Latin-ASCII; Lower")
+ val traditional=android.icu.text.Transliterator.getInstance("Simplified-Traditional")
+ val simplified=android.icu.text.Transliterator.getInstance("Traditional-Simplified")
+}
+private var romanizer:Romanizer?=null
+internal fun releaseTransliterators(){synchronized(indexLock){romanizer=null}}
 fun J.index():String {
  val words=listOf("title","author","translator").map{s(it)}
- val py=if(words.any{it.isNotBlank()} && android.os.Build.VERSION.SDK_INT>=29) runCatching {synchronized(han){
- words.joinToString(" "){val parts=han.value.transliterate(it).split(Regex("[^a-z0-9]+"))
- traditional.value.transliterate(it)+" "+simplified.value.transliterate(it)+" "+parts.joinToString("")+" "+parts.joinToString(""){w->w.take(1)}}
+ val py=if(words.any{it.isNotBlank()} && android.os.Build.VERSION.SDK_INT>=29) runCatching {synchronized(indexLock){
+ val engine=romanizer?:Romanizer().also{romanizer=it}
+ words.joinToString(" "){val parts=engine.han.transliterate(it).split(Regex("[^a-z0-9]+"))
+ engine.traditional.transliterate(it)+" "+engine.simplified.transliterate(it)+" "+parts.joinToString("")+" "+parts.joinToString(""){w->w.take(1)}}
  }}.getOrDefault("") else ""
  return py+" "+trades().rows().joinToString(" "){it.s("date")+" "+it.s("platform")+" "+it.s("party")}+" "+listOf("title","author","translator","publisher","isbn","category","tags","description","country","included","state").joinToString(" "){s(it)}.lowercase()
 }

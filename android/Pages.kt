@@ -509,7 +509,9 @@ fun Shelf.scan(panel:LinearLayout){
    }catch(e:Exception){runOnUiThread{last="";hint.text="暂存失败，请重试 · "+e.message}}
   }
  }
- scanner=Scanner(this,{hint.text=it},{stage(it)})
+ scanner=Scanner(this,{hint.text=it},{stage(it)}).apply{
+  if(checkSelfPermission("android.permission.CAMERA")!=0)visibility=View.GONE
+ }
  val preview=FrameLayout(this).apply{
   background=round(android.graphics.Color.BLACK)
   clipToOutline=true

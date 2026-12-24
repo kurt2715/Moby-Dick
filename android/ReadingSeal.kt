@@ -23,7 +23,20 @@ class ReadingSeal(context:Context,val state:String):View(context){
   pen.textSize=24f
   pen.textAlign=Paint.Align.CENTER
  }
+ private companion object{
+  val stamps=android.util.LruCache<String,Bitmap>(6)
+ }
  override fun onDraw(c:Canvas){
+  if(width==0||height==0)return
+  if(width>512||height>512){paintStamp(c);return}
+  val key="$state-$dark-$width-$height"
+  val stamp=stamps.get(key)?:Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).also{
+   paintStamp(Canvas(it))
+   stamps.put(key,it)
+  }
+  c.drawBitmap(stamp,0f,0f,null)
+ }
+ private fun paintStamp(c:Canvas){
   c.save()
   val unit=min(width,height)/86f
   c.translate(width/2f,height/2f)

@@ -63,3 +63,9 @@ python3 tests/mac_gate.py
 - Android 执行 `WHALE_PUBLIC=1 bash android/build.sh`，再执行 `bash android/tests/run.sh build/Moby-Dick-Android.apk`。使用最初安装的签名密钥才能保留数据升级。公开包不附带个人服务配置。
 - 设置页查询 GitHub 最新正式 Release。以 `v1.0.0` 为例，按数字比较版本，预发布版早于同号正式版。有新版本时打开本仓库对应平台的安装包链接，由用户确认下载安装。
 - 安装包之外，仓库不收录私有服务实现、个人配置、迁移台账及签名文件。
+
+## Pixel 真机验收
+
+在 Mac 合成库生成后构建公开 APK。用 USB 连接一台已解锁且已授权 ADB 的 Pixel，然后运行 `bash android/tests/device/run.sh`。测试脚本只会覆盖独立验收包的合成数据库。测试独立包与发布包共用相同的 classes.dex，包名、签名、应用标签不同，不读取个人账号或真实书库。报告在 `build/pixelV1` 中。
+
+启动与恢复通过 Android 系统计时，其他耗时从执行界面操作到显示预期结果的帧提交。扫码处理从提交已识别的合成 ISBN 开始，不计镜头对焦与解码。滚动按连续滚动期间的绘制提交速率记录。空闲 CPU 按单核百分比记录，内存取进程 PSS，单位为十进制 MB。操作完成后另测空闲内存。结束后可移除 `local.mobydick.probe` 和 `local.mobydick.validationv1`。

@@ -131,6 +131,9 @@ public final class Probe extends Instrumentation {
    }
    measure(null,()->click("结束扫描"),"20 条");
    SystemClock.sleep(15000);memory("post_idle_MB");
+   result.putString("samples",metrics.toString());sendStatus(2,result);
+   SystemClock.sleep(15000);memory("idle_30s_MB");
+   SystemClock.sleep(30000);memory("idle_60s_MB");
    result.putString("report",metrics.toString());
    finish(Activity.RESULT_OK,result);
   }catch(Throwable e){result.putString("error",android.util.Log.getStackTraceString(e));result.putString("partial",metrics.toString());finish(Activity.RESULT_CANCELED,result);}

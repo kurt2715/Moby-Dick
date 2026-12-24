@@ -40,7 +40,10 @@ class ScanGuide(owner:Activity):View(owner){
         color=Color.WHITE
         strokeWidth=resources.displayMetrics.density*3
         strokeCap=Paint.Cap.ROUND
-        setShadowLayer(4f,0f,1f,Color.BLACK)
+    }
+    private val outline=Paint(stroke).apply{
+        color=0x88000000.toInt()
+        strokeWidth+=resources.displayMetrics.density*1.5f
     }
     override fun onDraw(canvas:Canvas){
         val halfW=width*0.41f
@@ -49,6 +52,8 @@ class ScanGuide(owner:Activity):View(owner){
         for(dx in listOf(-1,1))for(dy in listOf(-1,1)){
             val x=width/2f+dx*halfW
             val y=height/2f+dy*halfH
+            canvas.drawLine(x,y,x-dx*arm,y,outline)
+            canvas.drawLine(x,y,x,y-dy*arm,outline)
             canvas.drawLine(x,y,x-dx*arm,y,stroke)
             canvas.drawLine(x,y,x,y-dy*arm,stroke)
         }
@@ -71,6 +76,7 @@ class Scanner(val owner:Activity,val error:(String)->Unit,val found:(String)->Un
     override fun onSurfaceTextureUpdated(s:SurfaceTexture){}
     override fun onSurfaceTextureDestroyed(s:SurfaceTexture):Boolean{stop();queue.shutdown();return true}
     fun stop(){cam?.apply{setPreviewCallback(null);stopPreview();release()};cam=null}
+    fun dispose(){stop();queue.shutdown()}
     fun finish(done:()->Unit){
         cam?.setPreviewCallback(null)
         if(queue.isShutdown){done();return}

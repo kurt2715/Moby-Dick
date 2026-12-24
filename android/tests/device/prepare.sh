@@ -34,9 +34,15 @@ if [[ "${1:-}" == seed ]];then
  [[ $(find "$fixture/Covers" -type f -name 'fixture-?????.jpg' | wc -l) -eq 10000 ]]
  d install --no-incremental -r "$out/seed.apk"
  d shell am force-stop "$p"
- d shell run-as "$p" rm -f databases/library.sqlite-wal databases/library.sqlite-shm databases/library.sqlite-journal
+ for suffix in wal shm journal; do
+  file="databases/library.sqlite-$suffix"
+  if d shell run-as "$p" test -f "$file";then d shell run-as "$p" unlink "$file";fi
+ done
  d shell run-as "$p" mkdir -p databases
- d shell -T run-as "$p" tee databases/library.sqlite <"$fixture/library.sqlite" >/dev/null
+ d push "$fixture/library.sqlite" /data/local/tmp/whale-validation.sqlite
+ d shell run-as "$p" cp /data/local/tmp/whale-validation.sqlite databases/library.sqlite
+ cmp "$fixture/library.sqlite" <(d exec-out run-as "$p" cat databases/library.sqlite)
+ d shell unlink /data/local/tmp/whale-validation.sqlite
  (cd "$fixture" && printf "%s\n" Covers/fixture-?????.jpg | COPYFILE_DISABLE=1 tar -cf - -T -) | d shell -T "run-as $p tar -xf - -C databases"
  [[ $(d shell run-as "$p" ls databases/Covers|grep -c '^fixture-') == 10000 ]]
 fi
