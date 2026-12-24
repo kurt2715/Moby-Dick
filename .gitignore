@@ -13,3 +13,16 @@ source-*.json
 *.jks
 google.json
 client_secret*.json
+
+# Local-only service, migration tools and operational notes
+/server/
+/migration/
+/docs/contract.md
+*.dmg
+*.app/
+*.p12
+*.mobileprovision
+*.pem
+*.key
+*.apk.idsig
+__pycache__/
