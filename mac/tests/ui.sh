@@ -6,7 +6,7 @@ app="$dest/WhaleUITest.app/Contents"
 mkdir -p "$app"/{MacOS,Resources}
 cp shared/library.sql mac/Whale.icns "$app/Resources/"
 echo '<plist version="1.0"><dict><key>CFBundleIconFile</key><string>Whale.icns</string><key>CFBundleExecutable</key><string>WhaleUITest</string><key>CFBundleIdentifier</key><string>local.mobydick.uitest</string><key>CFBundleName</key><string>白鲸验收</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' > "$app/Info.plist"
-swiftc -O -parse-as-library -D UI_ACCEPTANCE mac/*.swift mac/tests/Acceptance.swift -o "$app/MacOS/WhaleUITest"
+swiftc -whole-module-optimization -O -parse-as-library -D UI_ACCEPTANCE mac/*.swift mac/tests/Acceptance.swift -o "$app/MacOS/WhaleUITest"
 codesign --force --sign - "$app/.."
 if [ ! -d "$dest/generated" ] && ! python3 -c 'import PIL' 2>/dev/null; then
   python3 -m venv "$dest/venv"

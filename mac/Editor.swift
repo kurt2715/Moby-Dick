@@ -215,11 +215,8 @@ struct Editor:View{
             m.detail=value.id
             m.deferCatalogRefresh()
             m.edit=nil
-            // Commit the updated detail immediately after the successful transaction.
-            if let window=NSApp.keyWindow {
-                window.contentView?.layoutSubtreeIfNeeded()
-                window.displayIfNeeded()
-            }
+            // Let SwiftUI coalesce the form dismissal and updated book in one frame.
+            NSApp.keyWindow?.contentView?.needsLayout=true
             m.online()
         }catch{message=error.localizedDescription;working=false}
     }

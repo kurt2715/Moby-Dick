@@ -23,7 +23,10 @@ if not re.fullmatch('[a-zA-Z0-9_-]{10,256}',value): raise ValueError("Invalid de
 pathlib.Path(sys.argv[2]).write_text(value)
 PYCONFIG
 fi
-aapt2 link build/icons.zip -I "$api" --manifest android/AndroidManifest.xml -A "$assets" -o build/raw.apk
+# Only isolated offline fixture builds may enable run-as for test seeding.
+debug_flag=""
+if [[ "${WHALE_OFFLINE_ONLY:-0}" == 1 ]]; then debug_flag=--debug-mode; fi
+aapt2 link $debug_flag build/icons.zip -I "$api" --manifest android/AndroidManifest.xml -A "$assets" -o build/raw.apk
 (cd build && zip -q raw.apk classes.dex)
 zipalign -f 4 build/raw.apk build/aligned.apk
 key=.tools/debug.keystore

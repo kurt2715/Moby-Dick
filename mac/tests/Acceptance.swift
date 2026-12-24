@@ -41,7 +41,7 @@
     func committed() { measure(commitLabel, (now - commitStart) * 1000) }
     var results = [String: [Double]]()
     var window: NSWindow!
-    var scroll: NSScrollView?
+    weak var scroll: NSScrollView?
     var frames = [Double]()
     var offsets = [Double]()
     var started = false

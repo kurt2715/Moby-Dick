@@ -32,6 +32,11 @@ private struct ShelfAnchor:NSViewRepresentable {
 }
 
 struct Shelf:View{
+ private static let icon: NSImage = {
+    guard let url=Bundle.main.url(forResource:"Whale",withExtension:"icns"),
+          let artwork=NSImage(contentsOf:url) else{return NSApplication.shared.applicationIconImage}
+    return artwork
+ }()
  @Bindable var m:Model
  @Environment(\.scenePhase) var phase
  @AppStorage("mode") var mode="跟随系统"
@@ -46,7 +51,8 @@ struct Shelf:View{
     NavigationSplitView{
       VStack(alignment:.leading){
         HStack{
-            Image(nsImage:NSApplication.shared.applicationIconImage).resizable().frame(width:46,height:46).clipShape(RoundedRectangle(cornerRadius:11))
+            Image(nsImage:Self.icon).resizable().scaledToFit().frame(width:46,height:46)
+                .onAppear{NSApplication.shared.applicationIconImage=Self.icon}
             VStack(alignment:.leading){Text("白鲸").font(.title.bold());Text("MOBY DICK").font(.caption2).tracking(2)}
         }.padding()
         List(selection:Binding<String?>(get:{m.page},set:{if let s=$0{m.page=s;m.detail=nil}})){

@@ -44,7 +44,7 @@ Android 使用项目内 .tools/jdk/Contents/Home (JDK 17)、.tools/gradle-8.11.1
 服务端需在同一标准 Google Cloud 项目中部署为仅本人可执行的 Apps Script API。客户端以 Google 账号授权，申请电子表格和脚本外部请求权限。请勿提交真实配置或个人台账。
 
 - Mac 从应用支持目录 MobyDick/google.json 读取 deploymentId 和桌面 OAuth 的 installed 对象。刷新凭据存入钥匙串。使用 --test-dir 指定独立合成库时禁用登录。
-- Android 注册与安装包包名和签名指纹一致的 OAuth 客户端。在设置中点击「登录 Google」并选择账号。构建时从 Mac 应用支持目录的 MobyDick/Migration/google-service.json 仅读取 deploymentId，作为服务地址的一部分打包。没有配置文件时构建离线版，也可指定 WHALE_OFFLINE_ONLY=1。部署 ID 无法替代授权，安装包不含 OAuth 客户端密钥、账号凭据或模型密钥。测试包允许调试，仅在受信任设备安装。
+- Android 注册与安装包包名和签名指纹一致的 OAuth 客户端。在设置中点击「登录 Google」并选择账号。构建时从 Mac 应用支持目录的 MobyDick/Migration/google-service.json 仅读取 deploymentId，作为服务地址的一部分打包。没有配置文件时构建离线版，也可指定 WHALE_OFFLINE_ONLY=1。部署 ID 无法替代授权，安装包不含 OAuth 客户端密钥、账号凭据或模型密钥。个人安装包默认关闭调试。仅在 WHALE_OFFLINE_ONLY=1 时启用调试，供隔离环境导入合成数据。
 - 首次迁移从 Mac 发起。确认待上传数归零并核对云端内容后，再启用另一设备。旧网页和新库没有持续双向同步。
 
 ## 额外回归
