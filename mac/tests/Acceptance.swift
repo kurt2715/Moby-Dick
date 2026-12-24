@@ -158,6 +158,12 @@
       check(model.amount == 15000 && !model.snapshot.service.ready, "合成库初始化")
       sample("launch")
       if args["WHALE_PREVIEW"]=="1" {
+        func height(_ n:Int)->CGFloat{
+          NSHostingView(rootView:ExpandedAnswer(text:String(repeating:"白鲸",count:n)).frame(width:360)).fittingSize.height
+        }
+        let sizes=[height(4),height(32),height(600)]
+        print("Answer heights",sizes)
+        check(sizes[0]>0 && sizes[0]<sizes[1] && sizes[1]<sizes[2] && sizes[2]<=160,"答案随行数变高且不超限")
         let item=model.snapshot.all[0]
         UserDefaults.standard.set(true,forKey:"grid")
         func checkReturn(_ name:String) async {
@@ -225,6 +231,16 @@
           await wait{model.snapshot.all.contains{$0.id==draft.id && $0.count==n}}
           model.detail=draft.id
           await presented("book/"+draft.title)
+          if name=="single" {
+            for (mode,key) in [("深色","dark"),("浅色","light"),("跟随系统","system")] {
+              UserDefaults.standard.set(mode,forKey:"mode")
+              await preview(key)
+              let expected:NSAppearance.Name = mode=="深色" ? .darkAqua : .aqua
+              let actual=window.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua])
+              check(actual == (mode=="跟随系统" ? NSApp.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) : expected),"窗口外观 "+mode)
+              if mode=="跟随系统"{check(NSApp.appearance==nil,"解除应用外观覆盖")}
+            }
+          }
           await preview(name)
         }
         model.detail=item.id

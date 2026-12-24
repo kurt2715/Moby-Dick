@@ -1,5 +1,8 @@
 package local.mobydick.app
 import android.app.*
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.content.*
 import android.net.*
 import android.widget.*
@@ -117,12 +120,11 @@ fun Shelf.detail(j:J){
       add(FrameLayout(this@detail).apply{
        contentDescription="在豆瓣读书打开"+j.s("title")
        val mark=ImageView(this@detail).apply{
-        setImageResource(resources.getIdentifier("douban","drawable",packageName))
+        setImageBitmap(doubanMark)
+        setColorFilter(Color.parseColor(if(dark)"#76DCC1" else "#13765C"))
         scaleType=ImageView.ScaleType.FIT_CENTER
-        background=round(android.graphics.Color.rgb(237,244,237)).apply{cornerRadius=dp(7).toFloat()}
-        setPadding(dp(7),dp(5),dp(7),dp(5))
        }
-       addView(mark,FrameLayout.LayoutParams(-1,dp(28),Gravity.CENTER))
+       addView(mark,FrameLayout.LayoutParams(dp(82),dp(16),Gravity.START or Gravity.CENTER_VERTICAL))
        setOnClickListener{browser(url)}
       },100,48)
      })
@@ -594,3 +596,16 @@ fun Shelf.captureBook(){
  dialog.setOnDismissListener{if(!isDestroyed&&hasWindowFocus())scanner?.start()else root.postDelayed({if(!isDestroyed&&hasWindowFocus())scanner?.start()},300)}
  dialog.show()
 }
+
+// Convert the wordmark's pale matte to a template, including antialiased edges.
+private val Shelf.doubanMark: Bitmap
+ get() {
+  val src=BitmapFactory.decodeResource(resources,resources.getIdentifier("douban","drawable",packageName))
+  val mask=Bitmap.createBitmap(src.width,src.height,Bitmap.Config.ARGB_8888)
+  for(y in 0 until src.height)for(x in 0 until src.width){
+   val c=src.getPixel(x,y)
+   val distance=maxOf(237-Color.red(c),244-Color.green(c),237-Color.blue(c))
+   mask.setPixel(x,y,Color.argb((distance.coerceIn(0,110)*Color.alpha(c))/110,255,255,255))
+  }
+  return mask
+ }

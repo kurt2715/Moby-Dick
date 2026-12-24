@@ -140,19 +140,26 @@ class Shelf:Activity(){
   val summary=box(true).apply{
    background=round(card)
    visibility=View.GONE
-   add(ScrollView(this@Shelf).apply{addView(note)},0,-2,1f)
+   add(object:ScrollView(this@Shelf){
+    override fun onMeasure(w:Int,h:Int){
+     val cap=dp(160)
+     val limit=if(MeasureSpec.getMode(h)==MeasureSpec.UNSPECIFIED)cap else minOf(cap,MeasureSpec.getSize(h))
+     super.onMeasure(w,MeasureSpec.makeMeasureSpec(limit,MeasureSpec.AT_MOST))
+    }
+   }.apply{addView(note)},0,-2,1f)
   }
   fun showNote(text:String){
    val area=summary.getChildAt(0)
    area.layoutParams=area.layoutParams.apply{height=-2}
    area.scrollTo(0,0)
+   note.ellipsize=TextUtils.TruncateAt.END
    note.text=text
    note.maxLines=2
    summary.visibility=if(text.isBlank())View.GONE else View.VISIBLE
    note.setOnClickListener{
     val expanded=note.maxLines==2
     note.maxLines=if(expanded)Int.MAX_VALUE else 2
-    area.layoutParams=area.layoutParams.apply{height=if(expanded)dp(112) else -2}
+    note.ellipsize=if(expanded)null else TextUtils.TruncateAt.END
     area.scrollTo(0,0)
    }
   }

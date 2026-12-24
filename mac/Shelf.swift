@@ -92,7 +92,8 @@ struct Shelf:View{
     .onChange(of:[m.page,m.query,m.filter,String(grid)]){_,_ in
         memory=ShelfMemory()
     }
-    .tint(.teal).preferredColorScheme(mode=="深色" ? .dark:mode=="浅色" ? .light:nil)
+    .tint(.teal)
+    .modifier(WhaleAppearance(mode:mode))
     .task{
         #if UI_ACCEPTANCE
         Task { await Acceptance.shared.run(m) }
@@ -155,7 +156,7 @@ struct Shelf:View{
           HStack(alignment:.top,spacing:10){
              Image(systemName:"sparkles").foregroundStyle(.teal)
              if expanded{
-                 ScrollView{Text(m.aiText).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)}.frame(height:100)
+                 ExpandedAnswer(text:m.aiText)
              }else{
                  Text(m.aiText).textSelection(.enabled).lineLimit(2).frame(maxWidth:.infinity,alignment:.leading)
              }
@@ -301,6 +302,28 @@ private struct StockBadge:View{
 }
 
 struct Details:View{
+ @Environment(\.colorScheme) private var appearance
+ private static let mark:NSImage? = {
+    guard let file=Bundle.main.url(forResource:"douban",withExtension:"png"),
+          let source=NSImage(contentsOf:file)?.cgImage(forProposedRect:nil,context:nil,hints:nil),
+          let space=CGColorSpace(name:CGColorSpace.sRGB),
+          let context=CGContext(data:nil,width:source.width,height:source.height,bitsPerComponent:8,
+             bytesPerRow:4*source.width,space:space,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),
+          let bytes=context.data?.assumingMemoryBound(to:UInt8.self) else{return nil}
+    context.draw(source,in:CGRect(x:0,y:0,width:source.width,height:source.height))
+    // Convert the indexed PNG to an alpha template against its original matte.
+    for i in stride(from:0,to:source.width*source.height*4,by:4){
+        let distance=max(237-Int(bytes[i]),244-Int(bytes[i+1]),237-Int(bytes[i+2]))
+        bytes[i+3]=UInt8(Int(bytes[i+3])*min(110,max(0,distance))/110)
+        bytes[i]=0
+        bytes[i+1]=0
+        bytes[i+2]=0
+    }
+    guard let mask=context.makeImage() else{return nil}
+    let image=NSImage(cgImage:mask,size:.zero)
+    image.isTemplate=true
+    return image
+ }()
  @Environment(Model.self) var m
  let book:Book
  var body:some View{
@@ -325,11 +348,11 @@ struct Details:View{
             Jacket(title:book.title,sources:book.sources,width:185,status:m.page=="library" && states.contains(book["state"]) ? book["state"]:"")
             VStack(alignment:.leading,spacing:10){
                 ForEach(columns,id:\.0){k,label in field(label,book[k])}
-                if let url=doubanSubject(book["douban"]),let file=Bundle.main.url(forResource:"douban",withExtension:"png"),let image=NSImage(contentsOf:file){
+                if let url=doubanSubject(book["douban"]),let image=Self.mark{
                     Link(destination:url){
-                        Image(nsImage:image).resizable().scaledToFit().frame(width:82,height:16)
-                            .padding(.horizontal,8).padding(.vertical,6)
-                            .background(Color(red:237/255,green:244/255,blue:237/255),in:RoundedRectangle(cornerRadius:7))
+                        Image(nsImage:image).renderingMode(.template).resizable().scaledToFit().frame(width:82,height:16)
+                            .foregroundStyle(appearance == .dark ? Color(red:0.46,green:0.86,blue:0.76):Color(red:0.07,green:0.46,blue:0.36))
+                            .padding(.vertical,4).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel("在豆瓣读书打开"+book.title).help("打开豆瓣读书").padding(.leading,84)
                 }
                 if book.volumes>1{field("分册","每套 \(book.volumes) 册")}
@@ -387,4 +410,30 @@ struct Details:View{
         if !value.isEmpty {Button("复制"+label){NSPasteboard.general.clearContents();NSPasteboard.general.setString(value,forType:.string)}}
       }
  }
+}
+
+private struct WhaleAppearance:ViewModifier {
+    let mode:String
+    func body(content:Content)->some View {
+        content.onChange(of:mode,initial:true){_,value in
+            switch value {
+            case "深色": NSApp.appearance=NSAppearance(named:.darkAqua)
+            case "浅色": NSApp.appearance=NSAppearance(named:.aqua)
+            default: NSApp.appearance=nil
+            }
+        }
+    }
+}
+
+struct ExpandedAnswer:View {
+    let text:String
+    var body:some View {
+        Text(text).fixedSize(horizontal:false,vertical:true)
+            .frame(maxWidth:.infinity,alignment:.leading).hidden()
+            .frame(maxHeight:160,alignment:.top).fixedSize(horizontal:false,vertical:true)
+            .overlay(alignment:.topLeading){
+                ScrollView{Text(text).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)}
+                    .scrollBounceBehavior(.basedOnSize)
+            }
+    }
 }
