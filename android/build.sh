@@ -15,7 +15,7 @@ assets=$(mktemp -d)
 trap 'rm -rf "$assets"' EXIT
 cp shared/library.sql "$assets/"
 config="$HOME/Library/Application Support/MobyDick/Migration/google-service.json"
-if [[ -f "$config" && "${WHALE_OFFLINE_ONLY:-0}" != 1 ]]; then
+if [[ "${WHALE_PUBLIC:-0}" != 1 && -f "$config" && "${WHALE_OFFLINE_ONLY:-0}" != 1 ]]; then
  python3 - "$config" "$assets/deployment.txt" <<'PYCONFIG'
 import sys,json,re,pathlib
 value=json.loads(pathlib.Path(sys.argv[1]).read_text())["deploymentId"]
@@ -25,13 +25,18 @@ PYCONFIG
 fi
 # Only isolated offline fixture builds may enable run-as for test seeding.
 debug_flag=""
-if [[ "${WHALE_OFFLINE_ONLY:-0}" == 1 ]]; then debug_flag=--debug-mode; fi
+if [[ "${WHALE_PUBLIC:-0}" != 1 && "${WHALE_OFFLINE_ONLY:-0}" == 1 ]]; then debug_flag=--debug-mode; fi
 aapt2 link $debug_flag build/icons.zip -I "$api" --manifest android/AndroidManifest.xml -A "$assets" -o build/raw.apk
 (cd build && zip -q raw.apk classes.dex)
 zipalign -f 4 build/raw.apk build/aligned.apk
 key=.tools/debug.keystore
+apk=build/Whale-lab.apk
+if [[ "${WHALE_PUBLIC:-0}" == 1 ]]; then
+ [[ -f "$key" ]] || { echo "缺少原签名密钥，禁止生成替代密钥" >&2; exit 1; }
+ apk=build/Moby-Dick-Android.apk
+fi
 if [[ ! -f $key ]]; then
  keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias lab -dname CN=Lab -keyalg RSA -validity 3650
 fi
-apksigner sign --ks "$key" --ks-pass pass:android --out build/Whale-lab.apk build/aligned.apk
-apksigner verify build/Whale-lab.apk
+apksigner sign --ks "$key" --ks-pass pass:android --out "$apk" build/aligned.apk
+apksigner verify "$apk"

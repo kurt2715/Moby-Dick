@@ -134,7 +134,7 @@ actor Store {
   private var latest: [Book]?
   func setLogin(_ ready: Bool) { signedIn = ready }
   func reload() throws -> Snapshot {
-    try snapshot(using: db.rows())
+    try snapshot(using: db.rows(reusing: latest ?? []))
   }
   private func snapshot(using books: [Book]) throws -> Snapshot {
     latest = books
@@ -295,4 +295,16 @@ actor Store {
       try db.set("cursor", String(cursor))
     }
   }
+}
+
+func newerVersion(_ tag:String,than current:String)->Bool {
+    let version=tag.hasPrefix("v") ? String(tag.dropFirst()):tag
+    let parts=version.components(separatedBy:".")
+    guard (2...3).contains(parts.count),parts.allSatisfy({Int($0).map{$0>=0} ?? false}) else{return false}
+    func triple(_ text:String)->[Int]{
+        let nums=text.prefix(while:{$0 != "-"}).split(separator:".").compactMap{Int($0)}
+        return Array((nums+[0,0,0]).prefix(3))
+    }
+    let a=triple(version),b=triple(current)
+    return a==b ? current.contains("-"):b.lexicographicallyPrecedes(a)
 }

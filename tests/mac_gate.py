@@ -3,8 +3,8 @@ import hashlib,json,math,sys
 from pathlib import Path
 base=Path('build/mac-ui')
 data=json.loads((base/'report.json').read_text())
-app=base/'WhaleUITest.app'
-binary=app/'Contents/MacOS/WhaleUITest'
+app=base.parent/'白鲸.app'
+binary=app/'Contents/MacOS/Whale'
 problems=[]
 if data.get('sha256')!=hashlib.sha256(binary.read_bytes()).hexdigest():
     problems.append('Build fingerprint missing or mismatched')

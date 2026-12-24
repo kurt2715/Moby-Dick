@@ -4,6 +4,7 @@ struct SettingsPanel:View{
  @Environment(Model.self) var m
  @AppStorage("mode") var mode="跟随系统"
  @State var update=""
+ @State private var downloadURL:URL?
  @Environment(\.colorScheme) private var scheme
  @State private var signingOut=false
  @State private var checking=false
@@ -89,15 +90,25 @@ struct SettingsPanel:View{
             checking=true
             Task{
                 defer{checking=false}
-            do{let bytes=try await download(URL(string:"https://api.github.com/repos/kurt2715/Moby-Dick/releases/latest")!)
-                let json=try parse(String(decoding:bytes,as:UTF8.self));update="最新正式版本 "+(json["tag_name"] as? String ?? "")
-            }catch{update="暂未发现正式版本，或网络不可用"}
+                downloadURL=nil
+                do{
+                    let bytes=try await download(URL(string:"https://api.github.com/repos/kurt2715/Moby-Dick/releases/latest")!)
+                    let json=try parse(String(decoding:bytes,as:UTF8.self))
+                    guard let tag=json["tag_name"] as? String,
+                          let current=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String else{throw Failure("版本信息不完整")}
+                    if newerVersion(tag,than:current){
+                        update="可更新到 "+tag
+                        let prefix="https://github.com/kurt2715/Moby-Dick/releases/download/"+tag+"/"
+                        let urls=(json["assets"] as? [Row] ?? []).compactMap{$0["browser_download_url"] as? String}
+                        downloadURL=urls.first{$0.hasPrefix(prefix) && $0.hasSuffix(".dmg")}.flatMap{URL(string:$0)}
+                    }else{update="已是最新版本 · "+current}
+                }catch{update="暂未发现正式版本，或网络不可用"}
             }
         }.disabled(checking).buttonStyle(.plain).foregroundStyle(accent)
     }
     Divider()
     if !update.isEmpty{
-        HStack{Text(update);Spacer();Link("查看发布记录",destination:URL(string:"https://github.com/kurt2715/Moby-Dick/releases")!)}
+        HStack{Text(update);Spacer();if let downloadURL{Link("下载 Mac 版",destination:downloadURL)};Link("查看发布记录",destination:URL(string:"https://github.com/kurt2715/Moby-Dick/releases")!)}
             .padding().foregroundStyle(.secondary)
     }
        if !m.snapshot.conflicts.isEmpty{

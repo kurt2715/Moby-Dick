@@ -79,7 +79,7 @@ struct Shelf:View{
                     Button("封面图片 · 联网"){m.importImage("cover")}
                     Button("版权页图片 · 联网"){m.importImage("copyright")}
                 }.fixedSize()
-                Button(m.page=="wish" ? "新增想买":"新增图书"){m.edit=Book(m.page=="wish" ? "wish":"library")}
+                Button(m.page=="wish" ? "新增想买":"新增图书"){if m.edit==nil{m.edit=Book(m.page=="wish" ? "wish":"library")}}
                     .keyboardShortcut("n").buttonStyle(.borderedProminent)
             }.padding().disabled(!m.loaded)
             Divider()
@@ -96,7 +96,7 @@ struct Shelf:View{
     .modifier(WhaleAppearance(mode:mode))
     .task{
         #if UI_ACCEPTANCE
-        Task { await Acceptance.shared.run(m) }
+        if measuringLibrary{Task { await Acceptance.shared.run(m) }}
         #endif
         await m.start()
         while !Task.isCancelled{
@@ -107,17 +107,7 @@ struct Shelf:View{
     .onChange(of:phase){_,phase in if phase == .active{m.online()}}
     .disabled(m.edit != nil)
     .accessibilityHidden(m.edit != nil)
-    .overlay{
-        if let book=m.edit {
-            ZStack{
-                Color.black.opacity(0.25).ignoresSafeArea()
-                Editor(b:book).id(book.id).environment(m)
-                  .background(.background,in:RoundedRectangle(cornerRadius:16))
-                  .overlay(RoundedRectangle(cornerRadius:16).stroke(.secondary.opacity(0.25)))
-                  .padding(14)
-            }
-        }
-    }
+    .overlay{EditorPresenter(book:m.edit,model:m).allowsHitTesting(m.edit != nil)}
     .sheet(isPresented:$m.addCode){isbnForm}
     .alert("白鲸",isPresented:Binding(get:{!m.error.isEmpty},set:{if !$0{m.error=""}})){Button("知道了"){m.error=""}}message:{Text(m.error)}
     .confirmationDialog("本机已有此 ISBN",isPresented:Binding(get:{m.duplicate != nil},set:{if !$0{m.duplicate=nil}}),presenting:m.duplicate){b in
@@ -125,7 +115,7 @@ struct Shelf:View{
        Button("增加一份并编辑入库记录"){m.edit=m.addCopy(b)}
        Button("跳过",role:.cancel){}
     }message:{b in Text(b.title+" · "+b.stock+"，默认跳过")}
-    .background(Button("搜索"){focused=true}.keyboardShortcut("f").hidden())
+    .background(Button("搜索"){if m.edit==nil{focused=true}}.keyboardShortcut("f").hidden())
  }
  var isbnForm:some View{
     VStack(alignment:.leading,spacing:16){
@@ -211,11 +201,11 @@ struct Shelf:View{
         .onChange(of:m.page){_,_ in limit=240;pullArmed=false}
     }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).padding(22)
     #if UI_ACCEPTANCE
-    .background(UIMarker(value:"list/\(m.page)/\(m.shown.count)/\(m.shown.first?.id ?? "-")"))
+    .background{if measuringLibrary{UIMarker(value:"list/\(m.page)/\(m.shown.count)/\(m.shown.first?.id ?? "-")")}}
     #endif
  }
  func tile(_ b:Book)->some View{
-    Button{m.detail=b.id}label:{
+    Group{
         VStack(alignment:.leading,spacing:5){
             Jacket(title:b.title,sources:b.sources,width:136,status:readingStamp(b))
                 .padding(.bottom,5)
@@ -225,7 +215,9 @@ struct Shelf:View{
             else{Text(b.stock).foregroundStyle(.teal)}
             Text(b["isbn"]).font(.caption).foregroundStyle(.secondary)
         }.lineLimit(1).frame(width:136,alignment:.leading)
-    }.buttonStyle(.plain)
+    }.contentShape(Rectangle()).onTapGesture{m.detail=b.id}
+     .accessibilityElement(children:.combine).accessibilityAddTraits(.isButton)
+     .accessibilityAction{m.detail=b.id}
  }
  func credits(_ b:Book)->some View{
     VStack(alignment:.leading){Text("译者  "+(b["translator"].isEmpty ? "待核对":b["translator"]));Text("出版社  "+(b["publisher"].isEmpty ? "待核对":b["publisher"]))}.font(.caption)
@@ -334,7 +326,7 @@ struct Details:View{
             if m.page=="pending"{Button("加入想买"){m.moveToWish([book])}}
             if m.page=="pending" || m.page=="wish"{Button("确认入库"){m.edit=m.addCopy(book)}}
             Button(m.page=="trash" ? "恢复":"移至回收站"){m.remove(book)}
-            if m.page != "trash"{Button("编辑"){m.edit=book}.buttonStyle(.borderedProminent).keyboardShortcut("e")}
+            if m.page != "trash"{Button("编辑"){if m.edit==nil{m.edit=book}}.buttonStyle(.borderedProminent).keyboardShortcut("e")}
         }.padding(.horizontal,28).padding(.vertical,16)
         Divider()
         ScrollView{
@@ -380,7 +372,7 @@ struct Details:View{
         }
       }.padding(28).frame(maxWidth:920)
       #if UI_ACCEPTANCE
-      .background(UIMarker(value:"book/"+book.title))
+      .background{if measuringLibrary{UIMarker(value:"book/"+book.title)}}
       #endif
         }
     }

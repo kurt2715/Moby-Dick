@@ -16,7 +16,7 @@ private val Context.login get()=getSharedPreferences("google",Context.MODE_PRIVA
 fun Context.googleReady()=login.contains("name")&&login.contains("deployment")
 
 fun Shelf.googleAccount(){
- val value=runCatching { assets.open("deployment.txt").bufferedReader().use{it.readText().trim()} }.getOrDefault("")
+ val value=login.getString("deployment",null)?.takeIf(::validDeployment) ?: runCatching { assets.open("deployment.txt").bufferedReader().use{it.readText().trim()} }.getOrDefault("")
  if(!googleReady()){
   if(!validDeployment(value))toast("此安装包未配置同步服务，请安装个人配置版")
   else runCatching{
@@ -99,4 +99,17 @@ fun Context.runWhale(arg:J):J{
   }finally{c.disconnect()}
  }
  error(REAUTH)
+}
+
+fun newerVersion(tag:String,current:String):Boolean {
+ fun parts(s:String)=s.removePrefix("v").substringBefore("-").split(".").map{it.toIntOrNull()?:-1}
+ val a=parts(tag)
+ val b=parts(current)
+ require(a.size in 2..3 && a.all{it>=0} && '-' !in tag){"版本号无效"}
+ for(i in 0..2){
+  val x=a.getOrElse(i){0}
+  val y=b.getOrElse(i){0}
+  if(x!=y)return x>y
+ }
+ return '-' in current
 }

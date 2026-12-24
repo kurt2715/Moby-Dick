@@ -2,7 +2,7 @@
 from pathlib import Path
 import hashlib,sys,subprocess,sqlite3,os,json,time,math,tempfile,shutil
 base=Path("build/mac-ui").absolute()
-exe=base/'WhaleUITest.app/Contents/MacOS/WhaleUITest'
+exe=base.parent/'白鲸.app/Contents/MacOS/Whale'
 runs=int(sys.argv[1]) if len(sys.argv)>1 else 20
 loops=int(sys.argv[2]) if len(sys.argv)>2 else 20
 assert 1<=runs<=100 and 1<=loops<=100

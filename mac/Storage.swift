@@ -1,5 +1,6 @@
 import Foundation
 import SQLite3
+import CryptoKit
 
 typealias Row=[String:Any]
 let baseDir=CommandLine.arguments.firstIndex(of:"--test-dir").map{URL(fileURLWithPath:CommandLine.arguments[$0+1])} ?? FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("MobyDick")
@@ -35,6 +36,7 @@ func tradeAttribute(_ kind:String)->(key:String,label:String)?{
     }
 }
 struct Book:Identifiable,@unchecked Sendable {
+    fileprivate var bodyDigest:SHA256.Digest?
     var raw:Row
     var aliases=""
     var token=""
@@ -125,9 +127,41 @@ final class Storage:@unchecked Sendable{
     }
     func meta(_ k:String)throws->String{try query("SELECT value FROM meta WHERE key=?",[k]).first?.first ?? ""}
     func set(_ k:String,_ v:String)throws{try query("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",[k,v])}
-    func rows()throws->[Book]{
-        try query("SELECT body,search,rev,token FROM books ORDER BY entered DESC,id").map{r in
-            var b=Book(try parse(r[0]));b.aliases=r[1];b.rev=Int(r[2]) ?? 0;b.token=r[3];return b
+    // Stream rows instead of materializing a second copy of the entire library.
+    // Reuse decoded JSON only for exact body matches in the previous store snapshot.
+    func rows(reusing previous:[Book] = [])throws->[Book]{
+        try open()
+        var statement:OpaquePointer?
+        let sql="SELECT body,search,rev,token,id FROM books ORDER BY entered DESC,id"
+        guard sqlite3_prepare_v2(db,sql,-1,&statement,nil)==SQLITE_OK else{throw error()}
+        defer{sqlite3_finalize(statement)}
+        let old=Dictionary(uniqueKeysWithValues:previous.enumerated().map{($0.element.id,$0.offset)})
+        var books=[Book]()
+        books.reserveCapacity(previous.count)
+        func text(_ index:Int32)->String{
+            sqlite3_column_text(statement,index).map{String(cString:$0)} ?? ""
+        }
+        while true{
+            let status=sqlite3_step(statement)
+            if status==SQLITE_DONE{return books}
+            guard status==SQLITE_ROW else{throw error()}
+            try autoreleasepool{
+                guard let base=sqlite3_column_blob(statement,0) else{throw Failure("图书内容为空")}
+                let bytes=Data(bytesNoCopy:UnsafeMutableRawPointer(mutating:base),count:Int(sqlite3_column_bytes(statement,0)),deallocator:.none)
+                let hash=SHA256.hash(data:bytes)
+                var b:Book
+                if let i=old[text(4)],previous[i].bodyDigest==hash{
+                    b=previous[i]
+                }else{
+                    guard let body=try JSONSerialization.jsonObject(with:bytes) as? Row else{throw Failure("图书格式无效")}
+                    b=Book(body)
+                    b.bodyDigest=hash
+                }
+                b.aliases=text(1)
+                b.rev=Int(sqlite3_column_int64(statement,2))
+                b.token=text(3)
+                books.append(b)
+            }
         }
     }
     @discardableResult func save(_ books:[Book])throws->[Book]{
@@ -137,6 +171,7 @@ final class Storage:@unchecked Sendable{
                 if let old=try query("SELECT rev,token,conflict FROM books WHERE id=?",[b.id]).first{
                     guard old[0]==String(b.rev),old[1]==b.token,old[2].isEmpty else{throw Failure("图书已更新或存在同步冲突，请重新打开")}
                 }
+                b.bodyDigest=nil
                 b.index()
                 b.token=UUID().uuidString
                 try query("INSERT INTO books(id,body,search,entered,dirty,token) VALUES (?,?,?,?,1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body,search=excluded.search,entered=excluded.entered,dirty=1,token=excluded.token",[b.id,try stringify(b.raw),b.aliases,String(b.entered),b.token])

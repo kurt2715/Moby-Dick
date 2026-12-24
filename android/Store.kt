@@ -29,7 +29,7 @@ private val traditional=lazy{android.icu.text.Transliterator.getInstance("Simpli
 private val simplified=lazy{android.icu.text.Transliterator.getInstance("Traditional-Simplified")}
 fun J.index():String {
  val words=listOf("title","author","translator").map{s(it)}
- val py=if(android.os.Build.VERSION.SDK_INT>=29) runCatching {synchronized(han){
+ val py=if(words.any{it.isNotBlank()} && android.os.Build.VERSION.SDK_INT>=29) runCatching {synchronized(han){
  words.joinToString(" "){val parts=han.value.transliterate(it).split(Regex("[^a-z0-9]+"))
  traditional.value.transliterate(it)+" "+simplified.value.transliterate(it)+" "+parts.joinToString("")+" "+parts.joinToString(""){w->w.take(1)}}
  }}.getOrDefault("") else ""
@@ -60,6 +60,7 @@ class Store(val ctx:Context){
    ctx.assets.open("library.sql").bufferedReader().use{it.readText()}.lines().joinToString("\n"){it.substringBefore("--")}.split(';').map{it.trim()}.filter{it.isNotEmpty()}.forEach{db.rawExec(it)}
    db.execSQL("delete from meta where key in ('secret','endpoint')")
  }
+ val indexed=db.ensureCatalog()
  fun file(k:String):File{require(k.matches(Regex("[a-zA-Z0-9_-]+")));return File(covers,"$k.jpg")}
  fun query(sql:String,vararg a:String):List<String> = db.rawQuery(sql,a).use{c->buildList{while(c.moveToNext())add(c.getString(0))}}
  fun one(id:String)=query("select body from books where id=?",id).firstOrNull()?.let{J(it)}

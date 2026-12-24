@@ -2,7 +2,10 @@
   import SwiftUI
   import QuartzCore
 
-  // The shim is linked exclusively into the isolated, optimized acceptance bundle.
+  // Disabled on normal launches. Isolated runs cannot use Google login.
+  let measuringLibrary = CommandLine.arguments.contains("--test-dir")
+    && ProcessInfo.processInfo.environment["WHALE_LOOPS"].flatMap(Int.init) != nil
+    && FileManager.default.fileExists(atPath:baseDir.appendingPathComponent("acceptance.fixture").path)
   struct UIMarker: NSViewRepresentable {
     let value: String
     func makeNSView(context: Context) -> NSView { NSView() }

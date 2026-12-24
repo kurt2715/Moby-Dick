@@ -9,6 +9,7 @@ public class GoogleChecks {
       || doubanSubject("https://book.douban.com.example.org/subject/123")!=null
       || !referenceTerms("工具书").contains("词典"))throw new AssertionError();
   if(validDeployment("https://example.org")||validDeployment("abc/abcdefg")||!validDeployment("AKfycb_abc-123"))throw new AssertionError();
+  if(newerVersion("v1.0.0","1.0.0") || newerVersion("v1.2.0","1.10.0") || !newerVersion("v1.0.0","0.6.10-rc1") || !newerVersion("v1.0.0","1.0.0-rc1"))throw new AssertionError();
   int[] tries={0};
   String afterRetry=readSearch(()->++tries[0]==1?disconnect(new java.net.SocketException()):"ok");
   if(tries[0]!=2||!"ok".equals(afterRetry))throw new AssertionError();

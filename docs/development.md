@@ -56,3 +56,10 @@ Android 使用项目内 .tools/jdk/Contents/Home (JDK 17)、.tools/gradle-8.11.1
 bash mac/tests/ui.sh
 python3 tests/mac_gate.py
 ```
+
+## 安装包和更新
+
+- Mac 执行 `bash mac/package.sh`，先核对当前应用与性能报告，再构建并校验 DMG。拖入「应用程序」安装。当前使用本地签名，没有 Apple 公证。
+- Android 执行 `WHALE_PUBLIC=1 bash android/build.sh`，再执行 `bash android/tests/run.sh build/Moby-Dick-Android.apk`。使用最初安装的签名密钥才能保留数据升级。公开包不附带个人服务配置。
+- 设置页查询 GitHub 最新正式 Release。以 `v1.0.0` 为例，按数字比较版本，预发布版早于同号正式版。有新版本时打开本仓库对应平台的安装包链接，由用户确认下载安装。
+- 安装包之外，仓库不收录私有服务实现、个人配置、迁移台账及签名文件。

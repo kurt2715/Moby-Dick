@@ -45,6 +45,8 @@ actor MockDouban {
 
 @main struct TransactionChecks {
   static func main() async throws {
+    precondition(newerVersion("v1.0.0",than:"0.6.9-rc1") && newerVersion("v1.0.0",than:"1.0.0-rc1"))
+    precondition(!newerVersion("v1.0.0",than:"1.0.0") && !newerVersion("v1.2.0",than:"1.10.0"))
     let mockAI = FlakySearch()
     let svc = Service(testTransport: { _, _ in try await mockAI.request() }, ready: true)
     let reply = try await svc.searchAI(["task": "search"])

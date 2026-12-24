@@ -90,11 +90,14 @@ struct Editor:View{
     }message:{index in
         if b.trades.indices.contains(index){
             let row=b.trades[index]
-            Text((row["date"] as? String ?? "")+" · "+(row["kind"] as? String ?? "")+" "+String(row["count"] as? Int ?? 1)+" 册")
+            let date = row["date"] as? String ?? ""
+            let kind = row["kind"] as? String ?? ""
+            let count = row["count"] as? Int ?? 1
+            Text("\(date) · \(kind) \(count) 册")
         }
     }
     #if UI_ACCEPTANCE
-    .onAppear{Acceptance.shared.saveDraft = {save()}}
+    .onAppear{if measuringLibrary{Acceptance.shared.saveDraft = {save()}}}
     #endif
  }
  func lookupField(_ label:String,_ key:String,_ source:LookupSource)->some View{
@@ -209,16 +212,53 @@ struct Editor:View{
         do{
             m.snapshot=try await m.store.saveDraft(value)
             #if UI_ACCEPTANCE
-            Acceptance.shared.committed()
+            if measuringLibrary{Acceptance.shared.committed()}
             #endif
             if m.page != value["status"]{m.page=value["status"]}
             m.detail=value.id
             m.deferCatalogRefresh()
             m.edit=nil
-            // Let SwiftUI coalesce the form dismissal and updated book in one frame.
             NSApp.keyWindow?.contentView?.needsLayout=true
             m.online()
         }catch{message=error.localizedDescription;working=false}
     }
  }
+}
+
+
+// Keep the heavy native text controls outside the catalog's SwiftUI layout pass.
+struct EditorPresenter:NSViewRepresentable {
+    let book:Book?
+    let model:Model
+    final class Layer:NSView {
+        var draftID:String?
+        var form:NSHostingView<AnyView>?
+        override func hitTest(_ point:NSPoint)->NSView?{
+            form == nil ? nil : super.hitTest(point)
+        }
+    }
+    func makeNSView(context:Context)->Layer{Layer()}
+    func updateNSView(_ layer:Layer,context:Context){
+        guard layer.draftID != book?.id else{return}
+        layer.draftID=book?.id
+        if let old=layer.form{
+            layer.form=nil
+            old.removeFromSuperviewWithoutNeedingDisplay()
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.05){withExtendedLifetime(old){}}
+        }
+        guard let book else{return}
+        let panel=ZStack{
+            Color.black.opacity(0.25).ignoresSafeArea()
+            Editor(b:book).environment(model).tint(.teal)
+                .background(.background,in:RoundedRectangle(cornerRadius:16))
+                .overlay(RoundedRectangle(cornerRadius:16).stroke(.secondary.opacity(0.25)))
+                .padding(14)
+        }
+        let form=NSHostingView(rootView:AnyView(panel))
+        form.sizingOptions=[]
+        form.autoresizingMask=[.width,.height]
+        form.frame=layer.bounds
+        layer.form=form
+        layer.addSubview(form)
+    }
 }

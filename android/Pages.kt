@@ -189,10 +189,12 @@ fun Shelf.remove(j:J){
 }
 fun Shelf.edit(old:J,new:Boolean=false){
  val j=J(old.toString())
- val dialog=Dialog(this,if(dark)android.R.style.Theme_DeviceDefault_NoActionBar else android.R.style.Theme_DeviceDefault_Light_NoActionBar)
+ if(editorOverlay!=null)return
  val layout=box()
- layout.setOnApplyWindowInsetsListener{view,i->
-  view.setPadding(dp(8),i.systemWindowInsetTop,dp(8),i.systemWindowInsetBottom);i
+ // Share the activity surface instead of allocating a new full-screen window per edit.
+ val dialog=object{
+  val isShowing get()=editorOverlay===layout && !isDestroyed
+  fun dismiss(){if(isShowing)closeEditor()}
  }
  val v=box()
  val fields=mutableMapOf<String,EditText>()
@@ -327,7 +329,7 @@ fun Shelf.edit(old:J,new:Boolean=false){
      if(saved.s("isbn").isNotEmpty()&&(new||saved.s("isbn")!=old.s("isbn")))require(match(saved.s("isbn"))==null){"ISBN 已在库，请编辑原记录"}
      store.save(saved,if(new)null else old.toString())
      runOnUiThread{
-      if(dialog.isShowing){dialog.dismiss();home()}
+      if(dialog.isShowing){dialog.dismiss();detail(saved)}
       toast(if(googleReady())"已保存到本机，等待同步" else "已保存到本机，登录后可同步")
       sync()
      }
@@ -451,17 +453,27 @@ fun Shelf.edit(old:J,new:Boolean=false){
  v.add(button("＋ 新增记录"){addTrade(trade(fields["volumes"]!!.text.toString().toIntOrNull()?:1))})
  }
  if(!new&&j.s("status")!="trash")v.add(button("移至回收站"){dialog.dismiss();remove(old)})
- dialog.setContentView(layout)
- dialog.window?.apply{
-  if(android.os.Build.VERSION.SDK_INT>=30){
-   setDecorFitsSystemWindows(false)
-   insetsController?.setSystemBarsAppearance(if(dark)0 else 24,24)
-  }
-  setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+ root.visibility=View.GONE
+ editorOverlay=layout
+ layout.setBackgroundColor(if(dark)0xFF13222D.toInt() else 0xFFFCFCFA.toInt())
+ layout.setOnApplyWindowInsetsListener{view,i->
+  val keyboard=if(android.os.Build.VERSION.SDK_INT>=30)i.getInsets(WindowInsets.Type.ime()).bottom else 0
+  view.setPadding(dp(8),i.systemWindowInsetTop,dp(8),maxOf(keyboard,i.systemWindowInsetBottom))
+  i
  }
- dialog.show();dialog.window?.setLayout(-1,-1)
+ addContentView(layout,ViewGroup.LayoutParams(-1,-1))
+ layout.requestApplyInsets()
 }
-fun Shelf.match(code:String)=store.query("select body from books where body like ?", "%$code%").map{J(it)}.firstOrNull{it.s("status")!="trash"&&isbn(it.s("isbn"))==code}
+fun Shelf.match(code:String):J? {
+ if(store.indexed){
+  val sql="select body from books join catalog_v1 using(id) where status!='trash' and isbn=? limit 1"
+  store.query(sql,code).firstOrNull()?.let{return J(it)}
+  // Older imports may retain ISBN-10 or hyphenated identifiers.
+  return store.query("select body from books join catalog_v1 using(id) where status!='trash' and length(isbn)>0 and length(isbn)!=13")
+    .asSequence().map{J(it)}.firstOrNull{isbn(it.s("isbn"))==code}
+ }
+ return store.query("select body from books where body like ?", "%$code%").asSequence().map{J(it)}.firstOrNull{it.s("status")!="trash"&&isbn(it.s("isbn"))==code}
+}
 fun Shelf.scan(panel:LinearLayout){
  val hint=label("将 ISBN 条码或二维码置于画面内",14)
  val input=field("手动输入 ISBN")

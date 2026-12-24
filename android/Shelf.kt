@@ -89,7 +89,15 @@ class Shelf:Activity(){
  var syncMessage=""
  var refreshCatalog:(()->Unit)?=null
  var nested=false
- override fun onBackPressed(){if(nested||page!="藏书"){if(!nested)page="藏书";home()}else super.onBackPressed()}
+ var editorOverlay:LinearLayout?=null
+ fun closeEditor(){
+  val view=editorOverlay?:return
+  getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(view.windowToken,0)
+  editorOverlay=null
+  (view.parent as? ViewGroup)?.removeView(view)
+  root.visibility=View.VISIBLE
+ }
+ override fun onBackPressed(){if(editorOverlay!=null){closeEditor();return};if(nested||page!="藏书"){if(!nested)page="藏书";home()}else super.onBackPressed()}
  override fun onActivityResult(r:Int,c:Int,d:Intent?){super.onActivityResult(r,c,d);if(r==GOOGLE_PICK){onAccount(c,d);return};if(c==-1)d?.data?.let{result?.invoke(it)};result=null}
  override fun onRequestPermissionsResult(r:Int,p:Array<out String>,a:IntArray){if(a.firstOrNull()==0)scanner?.start()else toast("可使用手动输入")}
  val seenCovers=ConcurrentHashMap.newKeySet<String>()
@@ -182,15 +190,17 @@ class Shelf:Activity(){
    val order=if(asc)"asc" else "desc"
    bg{
     val status=when(target){"想买"->"wish";"待确认"->"pending";"回收站"->"trash";else->"library"}
-    val simple=selected=="全部"&&!Regex("京东|当当|淘宝|今年|去年|未读|没读|受赠|买|卖出|赠出").containsMatchIn(term)
+    val plan=if(store.indexed)catalogQuery(status,selected,term,result,related) else null
+    val simple=plan!=null || selected=="全部"&&!Regex("京东|当当|淘宝|今年|去年|未读|没读|受赠|买|卖出|赠出").containsMatchIn(term)
     val scope="(instr(body,'\"status\":\"$status\"')>0 OR instr(body,'\"status\": \"$status\"')>0)"
-    val args=when{
+    val args=plan?.args ?: when{
      result!=null->(result.ids+result.words).toTypedArray()
      related.isNotEmpty()->related.toTypedArray()
      simple&&term.isNotEmpty()->arrayOf(isbn(term)?:term)
      else->emptyArray<String>()
     }
-    val where=scope+when{
+    val source=if(plan==null)"books" else "books join catalog_v1 using(id)"
+    val where=plan?.condition ?: scope+when{
      related.isNotEmpty()->" AND ("+args.joinToString(" OR "){"instr(search,?)>0"}+")"
      result==null->if(args.isEmpty())"" else " AND instr(search,?)>0"
      result.ids.isNotEmpty()->" AND id IN ("+args.joinToString(","){"?"}+")"
@@ -200,8 +210,11 @@ class Shelf:Activity(){
     val rows=mutableListOf<J>()
     var total=0
     val limit=if(simple)"limit 60 offset $skip" else ""
-    if(simple)total=store.query("select count(*) from books where $where",*args).first().toInt()
-    store.db.rawQuery("select body,search from books where $where order by entered $order,id $limit",args).use{c->
+    if(simple){
+     val table=if(plan!=null&&"search" !in where)"catalog_v1" else source
+     total=store.query("select count(*) from $table where $where",*args).first().toInt()
+    }
+    store.db.rawQuery("select body,search from $source where $where order by entered $order,id $limit",args).use{c->
      while(c.moveToNext()){
       if(id!=gen)return@bg
       val j=J(c.getString(0))

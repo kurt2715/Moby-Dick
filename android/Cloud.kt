@@ -169,11 +169,16 @@ fun Shelf.updateCheck(){
   try{
    c.connectTimeout=8000;c.readTimeout=12000
    if(c.responseCode==404){toast("暂无正式发布版本");return@bg}
+   check(c.responseCode==200){"GitHub 更新检查失败（${c.responseCode}）"}
    val release=J(c.inputStream.bufferedReader().use{it.readText()})
    val name=release.getString("tag_name")
    val local=packageManager.getPackageInfo(packageName,0).versionName
-   val apk=release.getJSONArray("assets").rows().map{it.s("browser_download_url")}.firstOrNull{it.startsWith("$url/download/")&&it.endsWith(".apk")}
-   runOnUiThread{if(!isDestroyed)warn("正式版 $name · 本机 $local",release.s("body").take(600)+"\n\n前往 GitHub 获取更新？"){browser(apk?:"$url/latest")}}
+   if(!newerVersion(name,local.orEmpty())){
+    toast("已是最新版本 · $local")
+    return@bg
+   }
+   val apk=release.getJSONArray("assets").rows().map{it.s("browser_download_url")}.firstOrNull{it.startsWith("$url/download/$name/")&&it.endsWith(".apk")}
+   runOnUiThread{if(!isDestroyed)warn("可更新到 $name · 本机 $local",release.s("body").take(600)+"\n\n前往 GitHub 获取更新？"){browser(apk?:"$url/latest")}}
   }finally{c.disconnect()}
  }
 }
